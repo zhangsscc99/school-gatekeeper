@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>《值日老师》— 校园晨检 × 课堂回头抓</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231f4d3a'/%3E%3Crect x='10' y='20' width='44' height='24' rx='6' fill='%23d93829'/%3E%3Ctext x='32' y='38' text-anchor='middle' font-size='18' font-weight='bold' fill='%23ffffff'%3E%E5%80%BC%E6%97%A5%3C/text%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="top-bar">
+        <span class="top-day-pill" id="top-day-pill" data-testid="top-day-pill">校园值日</span>
+        <span class="top-title" id="top-title" data-testid="top-title">值日老师</span>
+        <button
+          type="button"
+          class="btn-mute"
+          id="btn-mute"
+          data-testid="btn-mute"
+          aria-pressed="false"
+        >
+          音效
+        </button>
+      </header>
+
+      <main class="app-stage" id="app-stage"></main>
+    </div>
+
+    <!-- Non-blocking Tutorial Overlay (no backdrop, pointer-events: none) -->
+    <div class="tutorial-layer" id="tutorial-layer" data-testid="tutorial-layer"></div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

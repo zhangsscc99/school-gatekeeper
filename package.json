@@ -1,0 +1,15 @@
+{
+  "name": "school-gatekeeper",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "npx playwright test --repeat-each=3",
+    "verify": "bash scripts/verify.sh",
+    "serve": "python3 -m http.server 3080 --directory web"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.0"
+  }
+}
