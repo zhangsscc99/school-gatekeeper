@@ -1,5 +1,5 @@
 import { CONTRABAND_INFO, VISIBLE_VIOLATION_LABELS } from '../core/constants.js';
-import { renderGateStudentSvg } from './svgArt.js';
+import { renderGateStudentSvg, renderGateSceneSvg } from './svgArt.js';
 
 export function createGateView(container, { onPass, onBlock, onSearch }) {
   container.innerHTML = `
@@ -20,7 +20,7 @@ export function createGateView(container, { onPass, onBlock, onSearch }) {
 
       <!-- Campus gate stage -->
       <div class="gate-stage">
-        <div class="gate-fence" aria-hidden="true"></div>
+        <div class="gate-fence" aria-hidden="true">${renderGateSceneSvg()}</div>
         <div class="gate-student-card" data-testid="gate-student-card">
           <div class="student-header">
             <span class="student-name" data-testid="gate-student-name"></span>
