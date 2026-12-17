@@ -130,6 +130,7 @@ export const CONTRABAND_INFO = Object.freeze({
   },
 });
 
-// Tutorial (SPEC §4 & v2)
+// Tutorial (SPEC §4 & v3 versioned mastery)
+export const TUTORIAL_VERSION = 'v3';
 export const TUTORIAL_BEAT_DURATION_MS = 3_800; // Within 3–5 seconds
 export const TUTORIAL_YIELD_RETURN_MS = 2_200;

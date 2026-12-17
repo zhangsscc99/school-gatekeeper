@@ -338,6 +338,26 @@ export function createSfxEngine() {
       noiseBurst({ duration: 0.14, gain: 0.14, filterType: 'highpass', freq: 2600 });
       tone({ freq: 1318, type: 'sine', duration: 0.12, gain: 0.12, delay: 0.04 });
     },
+    classClue(severity = 1) {
+      // Audible desk rustle / subtle chime so beginners can HEAR when to look back
+      const level = Math.max(1, Math.min(4, Number(severity) || 1));
+      noiseBurst({
+        duration: 0.075,
+        gain: 0.1 + level * 0.02,
+        filterType: 'bandpass',
+        freq: 1500 + level * 350,
+      });
+      if (level >= 3) {
+        tone({
+          freq: level === 4 ? 1320 : 880,
+          endFreq: level === 4 ? 1680 : 1046,
+          type: 'sine',
+          duration: 0.09,
+          gain: 0.15,
+          delay: 0.03,
+        });
+      }
+    },
     lookback() {
       // Dramatic swift whip-turn + sharp stinger
       tone({ freq: 310, endFreq: 760, type: 'sawtooth', duration: 0.14, gain: 0.24, filterFreq: 2200 });

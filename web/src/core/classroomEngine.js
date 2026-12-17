@@ -30,12 +30,18 @@ export function createClassroomEngine(config = {}) {
   const passScore = config.passScore ?? PASS_SCORE;
   const durationMs = config.durationMs ?? CLASS_DURATION_MS;
   const difficulty = config.difficulty ?? 1.0;
+  const maxLookbacks = config.maxLookbacks ?? CLASS_MAX_LOOKBACKS;
+  const lookbackDurationMs = config.lookbackDurationMs ?? CLASS_LOOKBACK_DURATION_MS;
+  const catchWindowScale = config.catchWindowScale ?? 1.0;
+  const phoneWindowMs = config.phoneWindowMs ?? CLASS_PHONE_WINDOW_MS;
+  const escapePenalty = config.escapePenalty ?? CLASS_ESCAPE_PENALTY;
+  const wrongTapPenalty = config.wrongTapPenalty ?? CLASS_WRONG_TAP_PENALTY;
+  const rapidLookbackPenalty = config.rapidLookbackPenalty ?? true;
+  const initialEscalationDelayMs = config.initialEscalationDelayMs ?? 900;
+  const initialEscalationSpreadMs = config.initialEscalationSpreadMs ?? 420;
   const caughtAtGateSet = new Set(config.caughtAtGateIds || []);
 
-  // Compact 20s pacing writing rates (% per second):
-  // Calm (~8.2%/s => ~12.2s writing needed -> comfortably fits 20s even with 3-4 lookbacks!)
-  // Mild chaos (~6.6%/s => ~15.1s writing needed)
-  // Severe chaos (~4.6%/s => ~21.7s -> fails 20s unless you control chaos or rush-write!)
+  // Writing rates (% per second), tunable per level for smooth v3 beginner-to-expert curve
   const calmWriteRate = config.calmWriteRate ?? 8.2;
   const mildWriteRate = config.mildWriteRate ?? 6.6;
   const severeWriteRate = config.severeWriteRate ?? 4.6;
@@ -57,9 +63,10 @@ export function createClassroomEngine(config = {}) {
 
   function computeCatchWindowMs(stateIndex) {
     const key = CLASS_STATES[stateIndex];
-    if (key === 'phone') return CLASS_PHONE_WINDOW_MS;
+    if (key === 'phone') return phoneWindowMs;
     const base = CLASS_CATCH_WINDOWS_MS[key] ?? 1200;
-    return Math.max(700, Math.round(base / Math.sqrt(difficulty)));
+    const scaled = Math.round((base / Math.sqrt(difficulty)) * catchWindowScale);
+    return Math.max(700, Math.min(lookbackDurationMs - 150, scaled));
   }
 
   const baseRoster = config.students || STUDENT_ROSTER.slice(0, CLASS_SEAT_COUNT);
@@ -91,7 +98,10 @@ export function createClassroomEngine(config = {}) {
     s.nextEscalationMs =
       base.initialEscalationMs !== undefined
         ? base.initialEscalationMs
-        : Math.round((900 + idx * 420 + rng.next() * 900) * (s.caughtAtGate ? 1.65 : 1));
+        : Math.round(
+            (initialEscalationDelayMs + idx * initialEscalationSpreadMs + rng.next() * 900) *
+              (s.caughtAtGate ? 1.65 : 1)
+          );
     return s;
   });
 
@@ -104,9 +114,11 @@ export function createClassroomEngine(config = {}) {
     remainingMs: durationMs,
     progress: 0,
     completedLesson: false,
-    maxLookbacks: CLASS_MAX_LOOKBACKS,
-    lookbacksLeft: CLASS_MAX_LOOKBACKS,
+    maxLookbacks,
+    lookbacksLeft: maxLookbacks,
     lookbacksUsed: 0,
+    lookbackDurationMs,
+    phoneWindowMs,
     isLookingBack: false,
     lookbackRemainingMs: 0,
     timeSinceLastLookbackMs: 99_999,
@@ -177,7 +189,7 @@ export function createClassroomEngine(config = {}) {
     student.escapedFromState = null;
     if (student.stateIndex === 4) {
       student.phoneWindowActive = true;
-      student.phoneWindowRemainingMs = CLASS_PHONE_WINDOW_MS;
+      student.phoneWindowRemainingMs = phoneWindowMs;
       student.phoneHidden = false;
     } else {
       student.phoneWindowActive = false;
@@ -204,10 +216,12 @@ export function createClassroomEngine(config = {}) {
     state.lookbacksLeft -= 1;
     state.lookbacksUsed += 1;
     state.isLookingBack = true;
-    state.lookbackRemainingMs = CLASS_LOOKBACK_DURATION_MS;
+    state.lookbackRemainingMs = lookbackDurationMs;
 
     const rapidLookback =
-      state.lookbacksUsed >= 2 && state.timeSinceLastLookbackMs < 2400;
+      rapidLookbackPenalty &&
+      state.lookbacksUsed >= 2 &&
+      state.timeSinceLastLookbackMs < 2400;
 
     const phoneAlerts = [];
     const activeTargets = [];
@@ -242,7 +256,7 @@ export function createClassroomEngine(config = {}) {
     return {
       ok: true,
       lookbacksLeft: state.lookbacksLeft,
-      lookbackDurationMs: CLASS_LOOKBACK_DURATION_MS,
+      lookbackDurationMs,
       phoneAlerts,
       activeTargets,
       feignedCount,
@@ -289,12 +303,12 @@ export function createClassroomEngine(config = {}) {
     }
 
     if (student.stateIndex === 0) {
-      state.wrongTapPenaltyPoints += CLASS_WRONG_TAP_PENALTY;
+      state.wrongTapPenaltyPoints += wrongTapPenalty;
       state.catchCombo = 0;
       return {
         ok: false,
         reason: 'not_misbehaving',
-        penalty: CLASS_WRONG_TAP_PENALTY,
+        penalty: wrongTapPenalty,
         score: computeScore(),
         student,
       };
@@ -525,7 +539,7 @@ export function createClassroomEngine(config = {}) {
             s.stateIndex = 0;
             s.nextEscalationMs = computeEscalationMs(s, 0);
             state.escapesTotal += 1;
-            state.escapePenaltyPoints += CLASS_ESCAPE_PENALTY;
+            state.escapePenaltyPoints += escapePenalty;
             state.catchCombo = 0;
             events.push({
               type: wasPhone ? 'phone_missed' : 'cheater_escaped',
@@ -533,6 +547,7 @@ export function createClassroomEngine(config = {}) {
               studentName: s.name,
               fromState,
               escapeReason: s.escapeReason,
+              penalty: escapePenalty,
               label: CLASS_ESCAPE_LABELS[fromState] || '藏进抽屉抓不到了！',
             });
           }

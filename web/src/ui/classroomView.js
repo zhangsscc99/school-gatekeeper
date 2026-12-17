@@ -179,27 +179,33 @@ export function createClassroomView(
       const lbSec = (snapshot.lookbackRemainingMs / 1000).toFixed(1);
       statusPillEl.textContent = `巡查中 ${lbSec}s · 快点作弊生!`;
       statusPillEl.classList.add('is-paused');
-      statusPillEl.classList.remove('is-rush');
+      statusPillEl.classList.remove('is-rush', 'is-clue-alert');
       lookbackBtn.disabled = snapshot.finished;
       lookbackBtn.classList.add('is-active-lookback');
-      lookbackBtn.classList.remove('is-rush-write');
+      lookbackBtn.classList.remove('is-rush-write', 'has-clue-ready');
       lookbackBtn.dataset.mode = 'turn-back';
       lookbackMainEl.textContent = `抓完点此转回写板书 (${lbSec}s)`;
       lookbackSubEl.textContent = '上方作弊生正在藏桌，快点他们再转回！';
     } else if (snapshot.lookbacksLeft > 0) {
-      statusPillEl.textContent = '背身写板书 · 进度推进';
+      const lbDurSec = Number(((snapshot.lookbackDurationMs || 2000) / 1000).toFixed(1));
+      const anyClue = snapshot.students.some((s) => s.stateIndex >= 1);
+      statusPillEl.textContent = anyClue ? '后排有动静！可回头抓' : '背身写板书 · 进度推进';
       statusPillEl.classList.remove('is-paused', 'is-rush');
+      statusPillEl.classList.toggle('is-clue-alert', anyClue);
       lookbackBtn.disabled = snapshot.finished;
       lookbackBtn.classList.remove('is-active-lookback', 'is-rush-write');
+      lookbackBtn.classList.toggle('has-clue-ready', anyClue);
       lookbackBtn.dataset.mode = 'lookback';
       lookbackMainEl.textContent = `回头抓现行（剩 ${snapshot.lookbacksLeft}/${snapshot.maxLookbacks} 次）`;
-      lookbackSubEl.textContent = '耗时 2 秒暂停板书 · 听见桌下动静再回头';
+      lookbackSubEl.textContent = anyClue
+        ? `发现座位动静！点此回头抓人（耗时 ${lbDurSec} 秒）`
+        : `耗时 ${lbDurSec} 秒暂停板书 · 听见桌下动静再回头`;
     } else {
       statusPillEl.textContent = '回头已用完 · 冲刺板书/盲警';
-      statusPillEl.classList.remove('is-paused');
+      statusPillEl.classList.remove('is-paused', 'is-clue-alert');
       statusPillEl.classList.add('is-rush');
       lookbackBtn.disabled = snapshot.finished;
-      lookbackBtn.classList.remove('is-active-lookback');
+      lookbackBtn.classList.remove('is-active-lookback', 'has-clue-ready');
       lookbackBtn.classList.add('is-rush-write');
       lookbackBtn.dataset.mode = 'rush-write';
       lookbackMainEl.textContent = '奋力写板书（连点冲刺进度！）';
@@ -208,6 +214,20 @@ export function createClassroomView(
           ? `盲警冷却 ${(snapshot.blindWarnCooldownMs / 1000).toFixed(1)}s`
           : '也可点有动静座位「背身盲警」';
       lookbackSubEl.textContent = `每次+2.4%进度 · ${cdText}`;
+    }
+
+    // Pick highest-priority catchable seat for tutorial highlight while looking back
+    let primaryCatchableId = null;
+    if (snapshot.isLookingBack) {
+      let bestSeverity = 0;
+      for (const s of snapshot.students) {
+        const catchable =
+          !s.feigningGood && !s.escapedThisLookback && s.catchWindowActive && s.stateIndex > 0;
+        if (catchable && s.stateIndex > bestSeverity) {
+          bestSeverity = s.stateIndex;
+          primaryCatchableId = s.id;
+        }
+      }
     }
 
     snapshot.students.forEach((student, idx) => {
@@ -221,6 +241,8 @@ export function createClassroomView(
         !student.escapedThisLookback &&
         student.catchWindowActive &&
         student.stateIndex > 0;
+      const hasBackClue =
+        !snapshot.isLookingBack && student.behavedRemainingMs <= 0 && student.stateIndex >= 1;
       const isHidingSoon =
         isCatchable &&
         student.catchWindowTotalMs > 0 &&
@@ -233,6 +255,7 @@ export function createClassroomView(
 
       card.classList.toggle('is-looking-back', snapshot.isLookingBack);
       card.classList.toggle('is-catchable', isCatchable);
+      card.classList.toggle('has-back-clue', hasBackClue);
       card.classList.toggle('is-hiding', isHidingSoon);
       card.classList.toggle('is-escaped', Boolean(student.escapedThisLookback));
       card.classList.toggle('is-phone-urgent', Boolean(student.phoneWindowActive));
@@ -240,7 +263,13 @@ export function createClassroomView(
       card.classList.toggle('is-blind-warnable', isBlindWarnable);
       card.dataset.state = displayState;
       card.dataset.catchable = isCatchable ? 'true' : 'false';
+      card.dataset.clueActive = hasBackClue ? 'true' : 'false';
       card.dataset.escaped = student.escapedThisLookback ? 'true' : 'false';
+      if (student.id === primaryCatchableId) {
+        card.setAttribute('data-tutorial-target', 'class-catchable-seat');
+      } else {
+        card.removeAttribute('data-tutorial-target');
+      }
 
       // Badges
       const badges = [];
@@ -312,8 +341,9 @@ export function createClassroomView(
         barEl.classList.toggle('is-phone-bar', Boolean(student.phoneWindowActive));
         barEl.classList.toggle('is-closing-fast', wPct < 40);
         const remSec = (student.catchWindowRemainingMs / 1000).toFixed(1);
+        const totalSec = (student.catchWindowTotalMs / 1000).toFixed(1);
         if (student.phoneWindowActive) {
-          labelBarEl.textContent = `0.5s 抓手机! (${remSec}s)`;
+          labelBarEl.textContent = `${totalSec}s 抓手机! (${remSec}s)`;
         } else if (student.state === 'novel') {
           labelBarEl.textContent = `快点! 要藏桌兜 ${remSec}s`;
         } else {

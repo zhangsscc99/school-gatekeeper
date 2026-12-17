@@ -31,7 +31,53 @@ async function playCurrentGatePerfectly(page, { searchFirstContraband = false } 
   }
 }
 
-test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
+/**
+ * Simulates a slow-reacting first-time beginner playing a classroom level:
+ * - Waits until a visible desk clue appears, then pauses ~1.1s before tapping Look Back
+ * - After looking back, pauses ~1.0s before tapping at most 1 glowing cheater
+ * - Never uses early turn-back or rush-write sprint
+ */
+async function playClassroomAsSlowBeginner(page) {
+  let clueWaitMs = 0;
+  let tapWaitMs = 0;
+  let tappedThisLookback = false;
+
+  for (let guard = 0; guard < 800; guard++) {
+    const state = await page.evaluate(() => window.__SGK__.getState());
+    if (state.screen !== 'classroom') break;
+
+    const eng = state.engine;
+    if (!eng.isLookingBack) {
+      tappedThisLookback = false;
+      tapWaitMs = 0;
+      const hasClue = eng.students.some((s) => s.stateIndex >= 1);
+      if (hasClue && eng.lookbacksLeft > 0) {
+        clueWaitMs += 200;
+        if (clueWaitMs >= 1100) {
+          await page.getByTestId('btn-lookback').tap();
+          clueWaitMs = 0;
+          continue;
+        }
+      } else {
+        clueWaitMs = 0;
+      }
+    } else if (!tappedThisLookback) {
+      tapWaitMs += 200;
+      if (tapWaitMs >= 1000) {
+        const target = eng.students.find((s) => s.catchWindowActive && s.stateIndex > 0);
+        if (target) {
+          await page.getByTestId(`seat-${target.id}`).tap();
+        }
+        tappedThisLookback = true;
+        continue;
+      }
+    }
+
+    await page.evaluate(() => window.__SGK__.advanceTime(200));
+  }
+}
+
+test.describe('《值日老师》v3 E2E (390×844 竖屏触控)', () => {
   test('1. 静态零外网请求、零报错、390×844 无溢出、首触解锁 AudioContext=running 且创建 oscillator、双音开关持久化', async ({
     page,
   }) => {
@@ -113,7 +159,7 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('2. 课堂排第一 + 首局课堂完整非阻塞教学：逐步推进、气泡期点击命中+让位回场、热区 0px 偏移、beat 可跳过、reload 后 0 气泡', async ({
+  test('2. 课堂排第一 + 首局手把手非阻塞教学：气泡期点击命中+让位回场、热区 0px 偏移、beat 可跳过、学会后 reload 0 气泡', async ({
     page,
   }) => {
     const consoleErrors = [];
@@ -146,22 +192,21 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     expect(lookbackBoxWithTutorial).not.toBeNull();
 
     // Tap gameplay button WHILE bubble is displayed -> hit registers immediately & bubble yields!
+    // v3: Lv1 has 6 lookbacks (was 4 in v2), so 1st lookback leaves 5
     await page.getByTestId('btn-lookback').tap();
     const afterTap = await page.evaluate(() => window.__SGK__.getState());
     expect(afterTap.engine.isLookingBack).toBe(true);
-    expect(afterTap.engine.lookbacksLeft).toBe(3);
+    expect(afterTap.engine.lookbacksLeft).toBe(5);
     await expect(bubble).toHaveAttribute('data-state', 'yielding');
 
     // After 2.3s bubble returns ("让位与回场")
     await page.evaluate(() => window.__SGK__.advanceTime(2300));
     await expect(bubble).toHaveAttribute('data-state', 'active');
 
-    // Advance sequentially through all 6 classroom tutorial steps
+    // Advance sequentially through all 4 v3 hand-holding classroom tutorial steps
     const expectedIds = [
       'class_goal_score',
       'class_lookback_timing',
-      'class_progress',
-      'class_escalation',
       'class_timed_catch',
       'class_phone_window',
     ];
@@ -182,17 +227,27 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     const lookbackBoxWithoutTutorial = await page.getByTestId('btn-lookback').boundingBox();
     expect(lookbackBoxWithoutTutorial).toEqual(lookbackBoxWithTutorial);
 
-    // Reload -> restart Level 1 -> 0 bubbles!
+    // Perform a real lookBack -> timed catch to prove mastery!
+    await page.evaluate(() => {
+      window.__SGK__.advanceTime(900); // finish lookback #1
+      window.__SGK__.setClassStudentState('stu_1', 2); // sleeping
+    });
+    await page.getByTestId('btn-lookback').tap();
+    await page.getByTestId('seat-stu_1').tap();
+    await expect(beat).toBeVisible();
+
+    // Reload AFTER real mastery -> restart Level 1 -> 0 bubbles!
     await page.reload();
     await page.getByTestId('start-level-1').tap();
     await expect(page.getByTestId('classroom-screen')).toBeVisible();
     await expect(bubble).toBeHidden();
     const reloadTut = await page.evaluate(() => window.__SGK__.getState().tutorial);
+    expect(reloadTut.classMastered).toBe(true);
     expect(reloadTut.bubblesShownCount).toBe(0);
     expect(consoleErrors).toEqual([]);
   });
 
-  test('3. 教学「跳过全部」生效且 reload 后课堂与校门均 0 气泡（sgk.* 持久化）', async ({
+  test('3. 教学「跳过」隐藏本轮且持久化校门跳过（sgk.*），但未学会前重进第 1 关仍弹教学', async ({
     page,
   }) => {
     await page.goto('/index.html');
@@ -206,15 +261,20 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     await page.getByTestId('tutorial-skip-all').tap();
     await expect(bubble).toBeHidden();
 
-    const skippedFlag = await page.evaluate(() => localStorage.getItem('sgk.tutorial.skipped'));
-    expect(skippedFlag).toBe('1');
+    const flags = await page.evaluate(() => ({
+      skipped: localStorage.getItem('sgk.tutorial.skipped'),
+      version: localStorage.getItem('sgk.tutorial.version'),
+      mastered: localStorage.getItem('sgk.tutorial.classMastered'),
+    }));
+    expect(flags).toEqual({ skipped: '1', version: 'v3', mastered: null });
 
-    // Reload -> Level 1 (Classroom) & Level 3 (Gate) & Level 5 (Search Gate) show 0 bubbles
+    // Reload -> Level 1 STILL shows tutorial because player hasn't mastered it yet!
     await page.reload();
     await page.getByTestId('start-level-1').tap();
     await expect(page.getByTestId('classroom-screen')).toBeVisible();
-    await expect(bubble).toBeHidden();
+    await expect(bubble).toBeVisible();
 
+    // Level 3 (Gate) & Level 5 (Search Gate) honor skipAll (0 bubbles)
     await page.reload();
     await page.getByTestId('start-level-3').tap();
     await expect(page.getByTestId('gate-screen')).toBeVisible();
@@ -226,12 +286,14 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     await expect(bubble).toBeHidden();
   });
 
-  test('4. 课堂核心双难点（窗口内点中=抓到 / 超时=藏桌脱逃）+ 四次回头耗尽仍可冲刺板书 + 每节课独立过关结算', async ({
+  test('4. 课堂核心双难点（窗口内点中=抓到 / 超时=藏桌脱逃）+ 回头耗尽仍可冲刺板书 + 每节课独立过关结算', async ({
     page,
   }) => {
     await page.goto('/index.html');
     await clearSgkStorage(page);
     await page.evaluate(() => {
+      localStorage.setItem('sgk.tutorial.version', 'v3');
+      localStorage.setItem('sgk.tutorial.classMastered', '1');
       localStorage.setItem('sgk.tutorial.skipped', '1');
     });
     await page.reload();
@@ -239,7 +301,7 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     await page.getByTestId('start-level-1').tap();
     await expect(page.getByTestId('classroom-screen')).toBeVisible();
 
-    // Put stu_1 on phone (0.5s window), stu_2 on novel (1.1s window), stu_3 on novel (will let escape!)
+    // Put stu_1 on phone (1.4s on Lv1), stu_2 on novel (~2.5s on Lv1), stu_3 on novel (will let escape!)
     await page.evaluate(() => {
       window.__SGK__.setClassStudentState('stu_1', 4);
       window.__SGK__.setClassStudentState('stu_2', 3);
@@ -262,8 +324,8 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     expect(afterCatch.catchesTotal).toBe(2);
     expect(afterCatch.phoneCatches).toBe(1);
 
-    // Let stu_3's catch window expire (1250ms) -> cheater hides in desk & escapes!
-    await page.evaluate(() => window.__SGK__.advanceTime(1250));
+    // Let stu_3's Lv1 novel catch window (~2524ms; was 1100ms in v2) expire -> hides in desk & escapes!
+    await page.evaluate(() => window.__SGK__.advanceTime(2600));
     await expect(page.getByTestId('seat-stu_3')).toHaveAttribute('data-escaped', 'true');
 
     // Tapping escaped stu_3 cannot catch them
@@ -272,9 +334,9 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     expect(afterEscapeTap.catchesTotal).toBe(2);
     expect(afterEscapeTap.escapesTotal).toBeGreaterThanOrEqual(1);
 
-    // Finish lookback #1, then exhaust remaining 3 lookbacks to verify zero dead time!
-    await page.evaluate(() => window.__SGK__.advanceTime(900));
-    for (let i = 0; i < 3; i++) {
+    // Finish lookback #1 (3000ms on Lv1), then exhaust remaining 5 lookbacks (was 3 in v2) to verify zero dead time!
+    await page.evaluate(() => window.__SGK__.advanceTime(500));
+    for (let i = 0; i < 5; i++) {
       const s = await page.evaluate(() => window.__SGK__.getState());
       if (s.screen !== 'classroom') break;
       await page.getByTestId('btn-lookback').tap(); // lookback
@@ -314,6 +376,7 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     await page.goto('/index.html');
     await clearSgkStorage(page);
     await page.evaluate(() => {
+      localStorage.setItem('sgk.tutorial.version', 'v3');
       localStorage.setItem('sgk.tutorial.skipped', '1');
     });
     await page.reload();
@@ -389,5 +452,135 @@ test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
     await expect(settlement).toHaveAttribute('data-stars', '0');
     await expect(page.getByTestId('settlement-result')).toHaveText('未过关');
     await expect(page.getByTestId('settlement-stars')).toHaveText('☆☆☆');
+  });
+
+  test('7. v3 教学硬规则：老存档/点过跳过/未完成 reload 进第 1 关教学必现；真实回头+限时点中后重进不再出现', async ({
+    page,
+  }) => {
+    await page.goto('/index.html');
+    await clearSgkStorage(page);
+
+    // ① Pre-populate v1/v2 legacy keys (skipped + firstRunDone + seenSteps, NO v3 version!)
+    await page.evaluate(() => {
+      localStorage.setItem('sgk.tutorial.skipped', '1');
+      localStorage.setItem('sgk.tutorial.firstRunDone', '1');
+      localStorage.setItem(
+        'sgk.tutorial.seenSteps',
+        JSON.stringify(['class_goal_score', 'class_lookback_timing', 'gate_goal_score'])
+      );
+    });
+    await page.reload();
+
+    // Enter Level 1 -> v3 version migration MUST show tutorial immediately!
+    await page.getByTestId('start-level-1').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+    const bubble = page.getByTestId('tutorial-bubble');
+    await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveAttribute('data-step-id', 'class_goal_score');
+
+    const migratedVer = await page.evaluate(() => localStorage.getItem('sgk.tutorial.version'));
+    expect(migratedVer).toBe('v3');
+
+    // Click skip (本次跳过) -> hidden for current attempt only
+    await page.getByTestId('tutorial-skip-all').tap();
+    await expect(bubble).toBeHidden();
+
+    // Reload & re-enter Level 1 after skipping -> tutorial MUST STILL APPEAR!
+    await page.reload();
+    await page.getByTestId('start-level-1').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+    await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveAttribute('data-step-id', 'class_goal_score');
+
+    // ③ Unfinished mid-level reload (without real catch) -> tutorial MUST STILL APPEAR!
+    await page.evaluate(() => window.__SGK__.advanceTime(3200));
+    await expect(bubble).toHaveAttribute('data-step-id', 'class_lookback_timing');
+    await page.reload();
+    await page.getByTestId('start-level-1').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+    await expect(bubble).toBeVisible();
+
+    // ② Complete real hand-holding loop: wait for clue -> lookBack -> timed tap on real cheater!
+    for (let i = 0; i < 30; i++) {
+      const s = await page.evaluate(() => window.__SGK__.getState().engine);
+      if (s.students.some((st) => st.stateIndex >= 1)) break;
+      await page.evaluate(() => window.__SGK__.advanceTime(250));
+    }
+    await expect(bubble).toHaveAttribute('data-step-id', 'class_lookback_timing');
+
+    await page.getByTestId('btn-lookback').tap();
+    await expect(bubble).toHaveAttribute('data-step-id', 'class_timed_catch');
+
+    // Tap the glowing catchable student inside timed window
+    const catchableId = await page.evaluate(() => {
+      const s = window.__SGK__.getState().engine;
+      const target = s.students.find((st) => st.catchWindowActive && st.stateIndex > 0);
+      return target ? target.id : null;
+    });
+    expect(catchableId).not.toBeNull();
+    await page.getByTestId(`seat-${catchableId}`).tap();
+
+    // Mastery beat appears & classMastered is persisted
+    await expect(page.getByTestId('tutorial-beat')).toBeVisible();
+    await expect(bubble).toBeHidden();
+    const masteredFlag = await page.evaluate(() =>
+      localStorage.getItem('sgk.tutorial.classMastered')
+    );
+    expect(masteredFlag).toBe('1');
+
+    // Reload & re-enter Level 1 -> tutorial does NOT appear anymore (0 bubbles)!
+    await page.reload();
+    await page.getByTestId('start-level-1').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+    await expect(bubble).toBeHidden();
+    const afterReloadTut = await page.evaluate(() => window.__SGK__.getState().tutorial);
+    expect(afterReloadTut.classMastered).toBe(true);
+    expect(afterReloadTut.bubblesShownCount).toBe(0);
+  });
+
+  test('8. 新手慢节奏脚本：第 1 关稳过（≥60 且有明显余量），同一脚本在第 4 关与第 6 关过不了（难度阶梯上升）', async ({
+    page,
+  }) => {
+    await page.goto('/index.html');
+    await clearSgkStorage(page);
+    await page.reload();
+
+    // Run slow beginner on Level 1 WITH default hand-holding tutorial active (proving tutorial never blocks!)
+    await page.getByTestId('start-level-1').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+    await expect(page.getByTestId('tutorial-bubble')).toBeVisible();
+
+    await playClassroomAsSlowBeginner(page);
+
+    const settlement = page.getByTestId('settlement-screen');
+    await expect(settlement).toBeVisible();
+    await expect(settlement).toHaveAttribute('data-level-id', 'lv1_class_cn');
+    await expect(settlement).toHaveAttribute('data-passed', 'true');
+    const lv1Score = Number(await settlement.getAttribute('data-score'));
+    expect(lv1Score).toBeGreaterThanOrEqual(75); // >= 60 with >= +15 margin!
+
+    // Same slow beginner on Level 4 (tightened 20s / 4 lookbacks / 0.5s phone window) -> MUST FAIL!
+    await page.getByTestId('btn-go-home').tap();
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+    await page.getByTestId('start-level-4').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+
+    await playClassroomAsSlowBeginner(page);
+
+    await expect(settlement).toBeVisible();
+    await expect(settlement).toHaveAttribute('data-level-id', 'lv4_class_en');
+    await expect(settlement).toHaveAttribute('data-passed', 'false');
+
+    // Same slow beginner on Level 6 (high-pressure final class) -> MUST FAIL!
+    await page.getByTestId('btn-go-home').tap();
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+    await page.getByTestId('start-level-6').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+
+    await playClassroomAsSlowBeginner(page);
+
+    await expect(settlement).toBeVisible();
+    await expect(settlement).toHaveAttribute('data-level-id', 'lv6_class_final');
+    await expect(settlement).toHaveAttribute('data-passed', 'false');
   });
 });

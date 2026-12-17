@@ -170,7 +170,7 @@ function renderHome() {
         <div class="day-card-title">${lv.title}</div>
         <div class="day-card-sub">${lv.subtitle}</div>
         <div class="level-card-bottom">
-          <span>时长 ${durationSec}s · ${lv.type === 'classroom' ? '4 次回头' : lv.allowSearch ? '4 次搜包' : '仪表检查'}</span>
+          <span>时长 ${durationSec}s · ${lv.type === 'classroom' ? `${lv.maxLookbacks ?? 4} 次回头` : lv.allowSearch ? '4 次搜包' : '仪表检查'}</span>
           <span class="level-best-score">${bestText}</span>
         </div>
       </button>
@@ -186,14 +186,14 @@ function renderHome() {
         <div class="home-pills">
           <span>每节课=独立关卡</span>
           <span>60 分过关</span>
-          <span>20s 紧凑课堂</span>
+          <span>新手慢节奏起步</span>
           <span>回头+限时快点</span>
         </div>
       </div>
 
       <div class="home-score-guide" data-testid="home-score-guide">
         <strong>怎么得分（满 100 分，${PASS_SCORE} 分过关）：</strong>
-        课堂写满板书 +45 分，抓作弊 +8~18 分/人（连击加分、慢点脱逃 -3 分）；
+        课堂写满板书 +45 分，抓作弊 +8~18 分/人（连击加分、慢点脱逃扣分）；
         校门照校规清单判对 +10×连击，错拦重扣 -15 分。
       </div>
 
@@ -330,6 +330,46 @@ function handleGateJudgeFeedback(res, view) {
   }
 }
 
+function syncClassroomTutorialGuidance(snap) {
+  if (!snap || app.currentLevel?.id !== 'lv1_class_cn') return;
+  const tut = tutorial.getSnapshot();
+  if (tut.classMastered || tut.sessionSkippedFirstClass || !tut.activeStep) return;
+
+  const hasCatchable =
+    snap.isLookingBack &&
+    snap.students.some(
+      (s) => !s.feigningGood && !s.escapedThisLookback && s.catchWindowActive && s.stateIndex > 0
+    );
+  const hasBackClue =
+    !snap.isLookingBack &&
+    snap.students.some((s) => s.behavedRemainingMs <= 0 && s.stateIndex >= 1);
+
+  if (hasCatchable) {
+    if (tut.activeStep.id !== 'class_timed_catch') {
+      tutorial.focusStep('class_timed_catch', { unyield: true });
+    }
+    return;
+  }
+
+  if (!snap.isLookingBack && !tut.yielding) {
+    if (tut.activeStep.id === 'class_goal_score' && hasBackClue) {
+      tutorial.focusStep('class_lookback_timing', { unyield: true });
+    } else if (tut.activeStep.id === 'class_timed_catch') {
+      if (hasBackClue) {
+        tutorial.focusStep('class_lookback_timing', {
+          unyield: true,
+          customHint: '刚才没抓到没关系！座位还有动静，再点下方「回头抓现行」试试',
+        });
+      } else {
+        tutorial.focusStep('class_goal_score', {
+          unyield: true,
+          customHint: '刚才没抓到没关系！等座位再冒出动静提示，再点回头抓现行',
+        });
+      }
+    }
+  }
+}
+
 function startClassroomLevel(level) {
   app.screen = 'classroom';
   app.classProgressNotified = false;
@@ -348,9 +388,11 @@ function startClassroomLevel(level) {
       const res = engine.lookBack();
       if (!res.ok) return;
       sfx.play('lookback');
+      const snap = engine.getSnapshot();
+      const phoneSec = ((snap.phoneWindowMs || 500) / 1000).toFixed(1);
       if (res.phoneAlerts.length > 0) {
         sfx.play('phoneAlert');
-        view.showFeedback('有人玩手机！0.5 秒内快点抓现行！', 'urgent');
+        view.showFeedback(`有人玩手机！${phoneSec} 秒内快点抓现行！`, 'urgent');
       } else if (res.activeTargets.length > 0) {
         view.showFeedback(
           `发现 ${res.activeTargets.length} 人作弊！快点他们，慢了要藏桌！`,
@@ -361,8 +403,17 @@ function startClassroomLevel(level) {
       } else {
         view.showFeedback(`回头扑空（剩 ${res.lookbacksLeft} 次）可提前转回`, 'neutral');
       }
-      tutorial.notifyGameplayAction('class_lookback');
-      const snap = engine.getSnapshot();
+      const tutBefore = tutorial.getSnapshot();
+      if (
+        level.id === 'lv1_class_cn' &&
+        !tutBefore.classMastered &&
+        !tutBefore.sessionSkippedFirstClass &&
+        res.activeTargets.length > 0
+      ) {
+        tutorial.focusStep('class_timed_catch', { unyield: true });
+      } else {
+        tutorial.notifyGameplayAction('class_lookback');
+      }
       sfx.setBgmIntensity({
         chaos: snap.chaosRatio,
         urgent: snap.remainingMs <= 7000,
@@ -433,6 +484,8 @@ function startClassroomLevel(level) {
         return;
       }
 
+      const snapAfterCatch = engine.getSnapshot();
+      const phoneSec = ((snapAfterCatch.phoneWindowMs || 500) / 1000).toFixed(1);
       sfx.play('catch', res.combo);
       const comboText = res.combo >= 2 ? ` · ${res.combo}连击!` : '';
       if (res.becameRepeatOffender) {
@@ -442,7 +495,7 @@ function startClassroomLevel(level) {
         );
       } else if (res.wasPhone) {
         view.showFeedback(
-          `0.5s 抓手机成功！+${res.earnedPoints} 分${comboText}`,
+          `${phoneSec}s 抓手机成功！+${res.earnedPoints} 分${comboText}`,
           'good'
         );
       } else {
@@ -451,8 +504,13 @@ function startClassroomLevel(level) {
           'good'
         );
       }
-      tutorial.notifyGameplayAction('class_catch');
-      view.render(engine.getSnapshot());
+      if (level.id === 'lv1_class_cn') {
+        // Real lookBack -> timed catch hit proves mastery of Level 1 core loop!
+        tutorial.markClassMastered({ triggerBeat: true });
+      } else {
+        tutorial.notifyGameplayAction('class_catch');
+      }
+      view.render(snapAfterCatch);
       renderTutorial();
     },
   });
@@ -483,9 +541,8 @@ function completeLevel(summary) {
     summary,
   });
 
-  if (level.id === 'lv1_class_cn') {
-    tutorial.markFirstRunDone();
-  }
+  // Note (v3): Level 1 tutorial is ONLY permanently dismissed once the player genuinely
+  // completes a real lookBack -> timed catch (markClassMastered), NOT merely on level end.
 
   saveLevelResult(level.id, {
     score: settlement.totalScore,
@@ -549,10 +606,17 @@ function stepSimulation(dtMs) {
     }
   } else if (app.screen === 'classroom' && app.activeEngine && app.activeView) {
     const { events } = app.activeEngine.tick(dtMs);
+    let playedClueThisTick = false;
     for (const ev of events) {
       if (ev.type === 'phone_missed' || ev.type === 'cheater_escaped') {
         sfx.play('escape');
-        app.activeView.showFeedback(`${ev.studentName} ${ev.label} (-3分)`, 'bad');
+        app.activeView.showFeedback(
+          `${ev.studentName} ${ev.label} (-${ev.penalty ?? 3}分)`,
+          'bad'
+        );
+      } else if (ev.type === 'student_escalated' && !playedClueThisTick) {
+        playedClueThisTick = true;
+        sfx.play('classClue', ev.stateIndex);
       }
     }
     const snap = app.activeEngine.getSnapshot();
@@ -561,16 +625,7 @@ function stepSimulation(dtMs) {
       urgent: snap.remainingMs <= 7000,
       lookingBack: snap.isLookingBack,
     });
-    if (!snap.isLookingBack && !app.classProgressNotified) {
-      const tutSnap = tutorial.getSnapshot();
-      if (tutSnap.activeStep?.id === 'class_progress') {
-        app.classProgressAccumMs += dtMs;
-        if (app.classProgressAccumMs >= 2000) {
-          app.classProgressNotified = true;
-          tutorial.notifyGameplayAction('class_progress_tick');
-        }
-      }
-    }
+    syncClassroomTutorialGuidance(snap);
     app.activeView.render(snap);
     if (snap.finished) {
       completeLevel(app.activeEngine.getSummary());

@@ -1,9 +1,9 @@
 /**
- * Non-blocking Tutorial Overlay (SPEC §4):
- * - At most 1 bubble at a time, <= 1 sentence, 1 highlight ring
+ * Non-blocking Hand-Holding Tutorial Overlay (SPEC §4 & v3):
+ * - At most 1 bubble at a time, concise main line + optional step progress & sub-hint
+ * - 1 highlight ring (fixed overlay, 0px shift to any touch target)
  * - NO backdrop, NO pause, NO input freeze
  * - Container & bubble body are pointer-events: none; only small action buttons accept clicks
- * - Never alters target touch-target geometry (uses fixed overlay spotlight)
  * - Yields when player interacts, returns after 2.2s
  * - Completion beat: subtitle + chime, 3.8s, skippable, non-blocking
  */
@@ -12,10 +12,11 @@ export function createTutorialOverlay(rootEl, { onNext, onSkipAll, onDismiss, on
     <div class="tutorial-highlight" data-testid="tutorial-highlight" hidden></div>
     <div class="tutorial-bubble" data-testid="tutorial-bubble" data-state="hidden" hidden>
       <div class="tutorial-bubble-head">
-        <span class="tutorial-tag">值日提示</span>
+        <span class="tutorial-tag" data-testid="tutorial-tag">值日提示</span>
         <button type="button" class="tutorial-btn tutorial-close" data-testid="tutorial-close" aria-label="关闭提示">×</button>
       </div>
       <p class="tutorial-text" data-testid="tutorial-text"></p>
+      <p class="tutorial-hint" data-testid="tutorial-hint" hidden></p>
       <div class="tutorial-actions">
         <button type="button" class="tutorial-btn tutorial-next" data-testid="tutorial-next">下一步</button>
         <button type="button" class="tutorial-btn tutorial-skip" data-testid="tutorial-skip-all">跳过全部</button>
@@ -33,7 +34,9 @@ export function createTutorialOverlay(rootEl, { onNext, onSkipAll, onDismiss, on
 
   const highlightEl = rootEl.querySelector('[data-testid="tutorial-highlight"]');
   const bubbleEl = rootEl.querySelector('[data-testid="tutorial-bubble"]');
+  const tagEl = rootEl.querySelector('[data-testid="tutorial-tag"]');
   const textEl = rootEl.querySelector('[data-testid="tutorial-text"]');
+  const hintEl = rootEl.querySelector('[data-testid="tutorial-hint"]');
   const nextBtn = rootEl.querySelector('[data-testid="tutorial-next"]');
   const skipBtn = rootEl.querySelector('[data-testid="tutorial-skip-all"]');
   const closeBtn = rootEl.querySelector('[data-testid="tutorial-close"]');
@@ -60,12 +63,22 @@ export function createTutorialOverlay(rootEl, { onNext, onSkipAll, onDismiss, on
     onSkipBeat();
   });
 
-  let lastStepId = null;
+  let lastStepRenderKey = null;
 
-  function positionHighlightAndBubble(targetKey, yielding) {
-    const target = targetKey
-      ? document.querySelector(`[data-tutorial-target="${targetKey}"]`)
-      : null;
+  function resolveTargetElement(step) {
+    if (!step) return null;
+    if (step.target) {
+      const primary = document.querySelector(`[data-tutorial-target="${step.target}"]`);
+      if (primary) return primary;
+    }
+    if (step.fallbackTarget) {
+      return document.querySelector(`[data-tutorial-target="${step.fallbackTarget}"]`);
+    }
+    return null;
+  }
+
+  function positionHighlightAndBubble(step, yielding) {
+    const target = resolveTargetElement(step);
 
     if (!target || yielding) {
       highlightEl.hidden = true;
@@ -82,9 +95,20 @@ export function createTutorialOverlay(rootEl, { onNext, onSkipAll, onDismiss, on
       }
     }
 
-    // Position bubble cleanly opposite the highlighted element so it never covers controls
+    // Position bubble cleanly opposite the highlighted element so it never blocks controls or seats
     if (yielding) {
       bubbleEl.style.top = '54px';
+      bubbleEl.style.bottom = 'auto';
+      return;
+    }
+
+    // When guiding lookback or seat taps in classroom, dock bubble neatly at top above all 6 seats
+    if (
+      step?.target === 'class-catchable-seat' ||
+      step?.target === 'class-seats' ||
+      step?.target === 'class-lookback'
+    ) {
+      bubbleEl.style.top = '52px';
       bubbleEl.style.bottom = 'auto';
       return;
     }
@@ -92,13 +116,12 @@ export function createTutorialOverlay(rootEl, { onNext, onSkipAll, onDismiss, on
     if (target) {
       const rect = target.getBoundingClientRect();
       const vh = window.innerHeight || 844;
-      // If target is in bottom half, float bubble in upper safe area; else float lower-mid
       if (rect.top > vh * 0.48) {
         bubbleEl.style.top = '112px';
         bubbleEl.style.bottom = 'auto';
       } else {
         bubbleEl.style.top = 'auto';
-        bubbleEl.style.bottom = '136px';
+        bubbleEl.style.bottom = '110px';
       }
     } else {
       bubbleEl.style.top = '112px';
@@ -113,17 +136,28 @@ export function createTutorialOverlay(rootEl, { onNext, onSkipAll, onDismiss, on
       bubbleEl.dataset.stepId = step.id;
       bubbleEl.dataset.state = snapshot.yielding ? 'yielding' : 'active';
       bubbleEl.classList.toggle('is-yielding', snapshot.yielding);
-      if (lastStepId !== step.id) {
+
+      const renderKey = `${step.id}|${step.text}|${step.hint || ''}|${step.stepBadge || ''}`;
+      if (lastStepRenderKey !== renderKey) {
+        tagEl.textContent = step.stepBadge || '值日提示';
         textEl.textContent = step.text;
-        lastStepId = step.id;
+        if (step.hint) {
+          hintEl.textContent = step.hint;
+          hintEl.hidden = false;
+        } else {
+          hintEl.textContent = '';
+          hintEl.hidden = true;
+        }
+        skipBtn.textContent = step.stage === 'first_class' ? '本次跳过' : '跳过全部';
+        lastStepRenderKey = renderKey;
       }
-      positionHighlightAndBubble(step.target, snapshot.yielding);
+      positionHighlightAndBubble(step, snapshot.yielding);
     } else {
       bubbleEl.hidden = true;
       bubbleEl.dataset.state = 'hidden';
       delete bubbleEl.dataset.stepId;
       highlightEl.hidden = true;
-      lastStepId = null;
+      lastStepRenderKey = null;
     }
 
     const beat = snapshot.activeBeat;

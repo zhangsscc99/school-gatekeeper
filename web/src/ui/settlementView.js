@@ -33,7 +33,7 @@ export function renderSettlementView(
 
   const scoreTipRow =
     settlement.type === 'classroom'
-      ? `<div class="report-score-tip">计分规则：写满板书 +45 分 · 抓作弊 +8~18 分/人 · 脱逃 -3 分 · 满 60 分过关</div>`
+      ? `<div class="report-score-tip">计分规则：写满板书 +45 分 · 抓作弊 +8~18 分/人 · 脱逃扣 1~4 分 · 满 60 分过关</div>`
       : `<div class="report-score-tip">计分规则：基础 40 分 · 判对 +10×连击 · 搜中 +10 / 搜空 -8 · 错拦 -15</div>`;
 
   container.innerHTML = `

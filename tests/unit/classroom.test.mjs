@@ -11,6 +11,7 @@ import {
   PASS_SCORE,
 } from '../../web/src/core/constants.js';
 import { createClassroomEngine } from '../../web/src/core/classroomEngine.js';
+import { getLevelConfig } from '../../web/src/core/days.js';
 
 test('Classroom: compact duration (<30s), max 4 lookbacks, 2s duration, pauses progress during lookback', () => {
   assert.ok(CLASS_DURATION_MS <= 25_000, `Lesson duration (${CLASS_DURATION_MS}ms) should be compact (<30s)`);
@@ -258,4 +259,52 @@ test('Classroom: students caught at morning gate escalate slower in class', () =
     calmStu.nextEscalationMs > normalStu.nextEscalationMs,
     'Student caught at morning gate should stay focused longer in classroom'
   );
+});
+
+test('Classroom v3 curve: slow beginner passes Lv1 with comfortable margin, but fails tightened Lv4 & Lv6', () => {
+  function runSlowBeginner(levelId) {
+    const level = getLevelConfig(levelId);
+    const eng = createClassroomEngine({ ...level, seed: level.seed });
+    let clueWaitMs = 0;
+    let tapWaitMs = 0;
+    let tappedThisLookback = false;
+
+    while (!eng.getSnapshot().finished) {
+      const snap = eng.getSnapshot();
+      if (!snap.isLookingBack) {
+        tappedThisLookback = false;
+        tapWaitMs = 0;
+        const hasClue = snap.students.some((s) => s.stateIndex >= 1);
+        if (hasClue && snap.lookbacksLeft > 0) {
+          clueWaitMs += 50;
+          if (clueWaitMs >= 1100) {
+            eng.lookBack();
+            clueWaitMs = 0;
+          }
+        } else {
+          clueWaitMs = 0;
+        }
+      } else if (!tappedThisLookback) {
+        tapWaitMs += 50;
+        if (tapWaitMs >= 1050) {
+          const target = snap.students.find((s) => s.catchWindowActive && s.stateIndex > 0);
+          if (target) eng.catchStudent(target.id, 'call_out');
+          tappedThisLookback = true;
+        }
+      }
+      eng.tick(50);
+    }
+    return eng.getSummary();
+  }
+
+  const lv1 = runSlowBeginner('lv1_class_cn');
+  assert.equal(lv1.completedLesson, true, 'Slow beginner must finish Lv1 blackboard');
+  assert.equal(lv1.passed, true, 'Slow beginner must pass Lv1');
+  assert.ok(lv1.score >= PASS_SCORE + 15, `Expected Lv1 slow beginner score >= 75, got ${lv1.score}`);
+
+  const lv4 = runSlowBeginner('lv4_class_en');
+  assert.equal(lv4.passed, false, `Same slow beginner must fail tightened Lv4 (got score=${lv4.score})`);
+
+  const lv6 = runSlowBeginner('lv6_class_final');
+  assert.equal(lv6.passed, false, `Same slow beginner must fail tightened Lv6 (got score=${lv6.score})`);
 });
