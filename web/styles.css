@@ -1282,7 +1282,8 @@ body {
 }
 
 
-/* ================================================== * v2A Appended Styles (Audio Controls, Level Cards, Gate Clarity,
+/* =========================================================
+ * v2A Appended Styles (Audio Controls, Level Cards, Gate Clarity,
  * Classroom Timed Catch & Rush Write) — Existing art styles untouched
  * ========================================================= */
 
@@ -1730,7 +1731,9 @@ body {
   }
   100% {
     transform: translateX(-1.5px) translateY(0);
-=======
+  }
+}
+
 /* 向阳中学 · stained wood, enamel signs and cream paper */
 :root {
   --bg-outer: #152e39;
