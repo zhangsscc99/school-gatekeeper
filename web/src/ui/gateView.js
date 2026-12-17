@@ -7,7 +7,7 @@ import {
   GATE_SCORE_WRONG_BLOCK,
   VISIBLE_VIOLATION_LABELS,
 } from '../core/constants.js';
-import { renderGateStudentSvg } from './svgArt.js';
+import { renderGateStudentSvg, renderGateSceneSvg } from './svgArt.js';
 
 const RING_RADIUS = 17;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
@@ -39,7 +39,7 @@ export function createGateView(container, { onPass, onBlock, onSearch }) {
 
       <!-- Campus gate stage -->
       <div class="gate-stage">
-        <div class="gate-fence" aria-hidden="true"></div>
+        <div class="gate-fence" aria-hidden="true">${renderGateSceneSvg()}</div>
         <div class="gate-student-card" data-testid="gate-student-card">
           <div class="student-header">
             <div class="student-name-group">

@@ -1282,8 +1282,7 @@ body {
 }
 
 
-/* =========================================================
- * v2A Appended Styles (Audio Controls, Level Cards, Gate Clarity,
+/* ================================================== * v2A Appended Styles (Audio Controls, Level Cards, Gate Clarity,
  * Classroom Timed Catch & Rush Write) — Existing art styles untouched
  * ========================================================= */
 
@@ -1731,5 +1730,440 @@ body {
   }
   100% {
     transform: translateX(-1.5px) translateY(0);
+=======
+/* 向阳中学 · stained wood, enamel signs and cream paper */
+:root {
+  --bg-outer: #152e39;
+  --ink: #24394a;
+  --muted: #50606a;
+  --chalkboard: #145a56;
+  --chalkboard-dark: #163c44;
+  --chalk-yellow: #ffdd85;
+  --wood: #d88a50;
+  --art-paper: #fff8df;
+  --art-frame: inset 0 0 0 2px #ffe09766, inset 0 3px 6px #0a22285e,
+    0 2px 0 #774434, 0 5px 9px #53342338;
+}
+
+.top-bar {
+  background: linear-gradient(115deg, #154653, #163341);
+  border-color: #f1b55a;
+}
+
+.top-day-pill {
+  background: #ffe09a;
+  color: #403737;
+  box-shadow: 0 2px #0e262b;
+}
+
+.home-hero, .blackboard-banner, .classroom-board, .report-score-block {
+  background:
+    linear-gradient(115deg, #b5fff115 0 17%, transparent 17% 22%, #ffffff08 22% 28%, transparent 28%),
+    radial-gradient(ellipse at 40% 0%, #216b5a, #16494b 85%);
+  border-color: #d78d50;
+  box-shadow: var(--art-frame);
+}
+
+.action-btn:not(.btn-ghost) {
+  --art-edge: #134545;
+  background: linear-gradient(#fff2, transparent 50%), #147466;
+  box-shadow: inset 0 2px #fff6, inset 0 0 0 2px #381f2938,
+    0 3px var(--art-edge), 0 6px 8px #411f2836;
+  color: white;
+  text-shadow: 0 1px 2px #3c132558;
+}
+
+.action-btn.btn-start-main, .action-btn.btn-block {
+  --art-edge: #8d2d2e;
+  background: linear-gradient(#ef6040, #ce342c 70%);
+}
+
+.action-btn.btn-secondary, .action-btn.btn-search, .action-btn.is-active-lookback {
+  --art-edge: #995322;
+  color: #552d19;
+  text-shadow: 0 1px #fff5;
+  background: linear-gradient(#ffe297, #ffb443);
+}
+
+.action-btn.btn-lookback:not(.is-active-lookback) {
+  --art-edge: #10344c;
+  background: linear-gradient(#307e97, #17547c);
+}
+
+.action-btn:disabled {
+  opacity: 1;
+}
+
+.action-btn.btn-search:disabled, .action-btn.btn-lookback:disabled:not(.is-active-lookback) {
+  --art-edge: #4f5960;
+  background: linear-gradient(#e9eae0, #c1c9c8);
+  color: #43555f;
+  text-shadow: none;
+}
+
+.btn-sub { opacity: 1; }
+.tutorial-bubble { background: #143b43f7; }
+.tutorial-beat { background: #126559; }
+.progress-fill, .student-dwell-bar {
+  background: repeating-linear-gradient(-55deg, transparent 0 9px, #fff3 9px 13px),
+    linear-gradient(#93e680, #2ac289);
+}
+.student-dwell-bar.is-urgent { background: #ff6445; }
+
+/* Gate stage extends under the status and controls without taking events. */
+.gate-screen {
+  background: linear-gradient(#68b5d8, #a8e1f2 17%, #f3bd78 71%, #914330 80%, #673e36);
+}
+
+.gate-fence {
+  inset: 0 -12px;
+  height: auto;
+  background: none;
+  border: 0;
+}
+
+.art-campus, .art-room {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.stat-pill, .discipline-bar {
+  background: #fff9e5;
+  border-color: #b77849;
+  box-shadow: inset 0 -2px #f3d4a0, 0 2px 3px #62394035;
+}
+
+.score-pill { color: #0c695a; }
+.gate-student-card {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  height: min(88%, 464px);
+}
+
+.student-header {
+  background: #193f50;
+  color: #fff7d4;
+  width: min(100%, 286px);
+  padding: 6px 13px;
+  border-radius: 20px;
+  box-shadow: 0 0 0 2px #fff2c7, 0 4px 0 #28405145;
+}
+
+.student-dwell-wrap { background: #0e2536; }
+.student-art-wrap {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.student-svg {
+  filter: drop-shadow(0 2px 0 #fff2d2) drop-shadow(0 4px 4px #50213440);
+}
+
+.student-clue-strip { z-index: 1; }
+.clue-chip, .gate-done-note {
+  box-shadow: 0 2px 0 #68332766, 0 0 0 2px #fff8da;
+}
+.chip-neutral, .gate-done-note {
+  background: #203b4b;
+  color: #fff6ce;
+}
+.chip-clue { background: #ffed97; color: #703211; }
+.gate-done-note { padding: 10px; border-radius: 12px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .art-rumble, .art-thumb { animation: tinyShake .21s linear infinite; }
+  .art-smell, .art-glitter, .art-key-waves {
+    animation: art-lift 1s ease-in-out infinite alternate;
+  }
+  .art-pocket-glow { animation: art-shine .75s ease-in-out infinite alternate; }
+}
+
+@keyframes art-lift { to { transform: translateY(-4px); } }
+@keyframes art-shine { to { filter: drop-shadow(0 0 5px #00eaff); } }
+
+/* Keep each full seat button. Only its illustration is scaled in depth. */
+.class-screen {
+  background: #eeb875;
+}
+
+.art-room-layer {
+  position: absolute;
+  inset: 151px 0 0;
+  pointer-events: none;
+}
+
+.classroom-board, .discipline-bar, .seats-grid, .class-controls {
+  position: relative;
+}
+
+.disc-pill {
+  border-color: #d2af76;
+  background: #ffefc9;
+}
+
+.disc-pill.is-selected {
+  background: #15695f;
+  box-shadow: inset 0 2px #093d41;
+}
+
+.seat-card, .seat-card.is-behaved {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.seat-art {
+  position: absolute;
+  inset: 4% 0 auto;
+  width: 100%;
+  height: 93%;
+  pointer-events: none;
+}
+
+.seat-card:nth-child(-n+2) .seat-art {
+  top: 25%;
+  height: 74%;
+}
+
+.seat-card:nth-child(n+3):nth-child(-n+4) .seat-art {
+  height: 85%;
+  top: 11%;
+}
+
+.seat-top-row, .seat-state-tag {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.seat-name, .seat-state-tag, .mini-badge {
+  background: #fff8dd;
+  border-radius: 12px;
+  padding: 2px 7px;
+  box-shadow: 0 2px 0 #7240374d;
+}
+
+.seat-name { color: #253844; }
+.seat-state-tag {
+  background: #243a49;
+  color: #fff5d4;
+  padding: 2px 12px;
+}
+.mini-badge { padding: 2px 4px; }
+.badge-caught { background: #ffe094; }
+.badge-gate { background: #ddecff; }
+.badge-repeat { background: #bf3326; }
+.seat-card.is-behaved .seat-state-tag { background: #086450; }
+
+.seat-card.is-catchable {
+  background: radial-gradient(ellipse at center, #ffe78450 15%, transparent 72%);
+  border-color: #ffe065;
+  box-shadow: inset 0 0 0 1px #a6561f, 0 0 0 1px #9f4d1a;
+}
+
+.seat-card.is-catchable .seat-state-tag {
+  color: #612506;
+  background: #ffda54;
+}
+
+.seat-card.is-phone-urgent {
+  border-color: #eb3628;
+  box-shadow: inset 0 0 0 2px #fffcbb, 0 0 0 1px #fff4a6;
+  background: radial-gradient(ellipse, #48edff66, #e53e3e22);
+}
+
+.phone-window-bar { z-index: 2; }
+.phone-window-label { color: #301b25; text-shadow: 0 0 3px white, 0 0 3px white; }
+
+.art-behaved, .is-behaved .art-writing, .is-behaved .art-mouth { display: none; }
+.is-behaved .art-behaved { display: inline; }
+
+.seat-card:nth-child(-n+2) .seat-top-row {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.seat-card:nth-child(2) .seat-top-row { align-items: flex-end; }
+.seat-card:nth-child(-n+2) .seat-badges { flex-direction: column; }
+
+/* Static views share the school panorama, with the clock tower below the schedule. */
+.home-screen, .transition-screen, .settlement-screen {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 200'%3E\
+      %3Cdefs%3E\
+      %3Cpattern id='w' width='27' height='36' patternUnits='userSpaceOnUse'%3E\
+      %3Cpath fill='%23ffedba' d='M0 0h27v36H0z'/%3E\
+      %3Cpath fill='%23e79667' d='M0 2h27v29H0z'/%3E\
+      %3Cpath fill='%233a7183' d='M3 7h21v22H3z'/%3E\
+      %3Cpath fill='%23a8d8d9' d='M4 28L23 9v19z'/%3E\
+      %3Cpath stroke='%23ffebae' d='M13 7v21M3 14h22'/%3E\
+      %3C/pattern%3E\
+      %3Cg id='t'%3E\
+      %3Cpath fill='%23267265' d='M-7 74Q-37 85-39 60Q-67 54-53 20Q-48 7-43 9Q-49-14-28-21Q-15-47 9-35Q37-37 42-18Q68-6 54 15Q75 41 46 50Q38 80 17 64Z'/%3E\
+      %3Cpath fill='%2375b85d' d='M-54 24Q-55 10-43 9Q-49-14-28-21Q-15-47 9-35Q37-37 42-18Q66-8 54 9Q34-4 28 18Q25 32 5 27Q-2 39-17 24Q-39 38-54 24'/%3E\
+      %3Cpath fill='%23c5db68' d='M-43 2Q-48-16-28-21Q-13-47 12-34Q24-34 35-28Q19-23 15-13Q-7-21-8-6Q-28-14-43 2'/%3E\
+      %3Cpath fill='%23684441' d='M-6 105L-4 59L-29 30L-4 49L1 4L6 48L34 30L6 59L10 105Z'/%3E\
+      %3C/g%3E\
+      %3C/defs%3E\
+      %3Ccircle cx='74' cy='68' r='38' fill='%23fffccd'/%3E\
+      %3Cpath fill='%23fffce0' d='M0 46q12-15 25-10q11-22 35 0l41 11H0M255 41l30-8q6-10 21-6q19-31 41-3q21-8 26 8l17 5v5Z'/%3E\
+      %3Cpath fill='%2396cdbc' d='M0 92L68 56L155 86L310 45L390 82V195H0Z'/%3E\
+      %3Cpath stroke='%23416778' stroke-width='2' fill='none' d='M86 30q6-2 11 4q3-7 12-7M112 19q6-1 9 4q3-7 11-6M263 55q6-3 10 2q5-6 12-5'/%3E\
+      %3Cpath stroke='%23556168' stroke-width='3' d='M237 12v70'/%3E\
+      %3Cpath fill='%23ed5341' d='M237 13q14-4 37 6l-6 17q-21-9-31-6Z'/%3E\
+      %3Cpath fill='url(%23w)' d='M54 72H336V182H54Z'/%3E\
+      %3Cpath fill='%23395c67' d='M49 65H341V73H49Z'/%3E\
+      %3Cpath fill='%23ffe7aa' stroke='%23b57151' stroke-width='3' d='M158 182V58L195 30L232 58V182Z'/%3E\
+      %3Cpath fill='none' stroke='%23b94e3e' stroke-width='9' d='M151 62L195 29L239 62'/%3E\
+      %3Ccircle cx='195' cy='72' r='21' fill='ivory' stroke='%233c5966' stroke-width='4'/%3E\
+      %3Cpath d='M195 57V72L184 79' fill='none' stroke='%233c5966' stroke-width='4'/%3E\
+      %3Cpath fill='%23487382' d='M172 182V125a23 23 0 0 1 46 0V182'/%3E\
+      %3Cpath stroke='%23fff0c4' stroke-width='4' d='M195 101V182M172 128h46M172 148h46'/%3E\
+      %3Cpath fill='%23ffca75' d='M0 181H390V200H0Z'/%3E\
+      %3Cuse href='%23t' transform='translate(79 128) scale(.59)'/%3E\
+      %3Cuse href='%23t' transform='translate(294 130) scale(.65)'/%3E\
+      %3Cuse href='%23t' transform='translate(13 75) scale(1.2)'/%3E\
+      %3Cuse href='%23t' transform='translate(371 95)'/%3E\
+      %3Cpath fill='%23265c53' d='M0 169Q29 158 46 181Q51 155 83 176Q117 162 124 186Q146 173 156 200H0ZM390 160Q365 148 344 178Q322 152 301 179Q261 158 251 191L212 200H390Z'/%3E\
+      %3C/svg%3E") center bottom / 100% auto no-repeat,
+    radial-gradient(circle, #506e7224 1px, transparent 1.3px) 0 0 / 13px 13px,
+    linear-gradient(#fff4d9, #ffe7b2 62%, #85ceec 77%, #fff2bb);
+}
+
+.home-hero, .report-score-block, .transition-card, .report-card, .day-card {
+  position: relative;
+}
+
+.home-title {
+  transform: scale(1.18) rotate(-3deg);
+  color: #fff8d4;
+  text-shadow: 1px 2px #286453, 2px 3px #0c2e3b;
+}
+
+.armband-badge {
+  transform: rotate(-3deg);
+  box-shadow: inset 0 0 0 2px #ff8768, 0 2px #732538;
+  color: #ffefb0;
+}
+
+.home-subtitle { color: #fff8df; }
+.home-pills span { background: #133942ad; color: #ffe593; }
+
+/* Chalk drawings on the edges of the board. */
+.home-hero::before, .report-score-block::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 8px 6px auto;
+  height: 90px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 330 90' fill='none' stroke='%23fff7d2' stroke-width='2.5' stroke-linejoin='round' stroke-linecap='round'%3E\
+      %3Cpath d='M5 64q10 9 23-3t-4-13t5 21q30 11 38-21' stroke-dasharray='4 6'/%3E\
+      %3Cpath d='M36 24l55-12-34 38-4-16zM53 34L91 12M55 45l7-6' fill='%23c5e5ce' stroke='%23fff9d6'/%3E\
+      %3Cpath stroke='%23ffcb60' d='M262 20l6 10 13-1-8 10 4 13-13-7-11 7 2-13-9-8 12-1zM286 53l7 6m-13 2 1 9M18 24l4 5M33 9l3 6'/%3E\
+      %3Cpath d='M299 12l3 9 7 2-7 4-3 8-4-8-7-3 8-3zM313 44l1 6 5 2-5 2-2 5-2-5-5-2 6-2z'/%3E\
+      %3C/svg%3E") center top / contain no-repeat;
+}
+
+.day-list-title { color: #473c38; }
+.day-card, .report-card, .transition-card {
+  border-color: #bf895e;
+  background: #fffae9;
+  box-shadow: 0 3px #ab6c48, 0 5px 10px #71382c26, inset 0 0 0 3px #fff1d4;
+}
+
+.day-card {
+  --art-tab: #237f78;
+  background: linear-gradient(90deg, var(--art-tab) 5px, transparent 5px), #fffbeb;
+}
+
+.day-card:nth-of-type(2) { --art-tab: #43649c; }
+.day-card:nth-of-type(3) { --art-tab: #ba4736; }
+.day-badge { color: var(--art-tab); }
+.day-card.is-featured { border-color: #368279; }
+.day-tag { background: #c9edcc; }
+.day-tag.tag-open { background: #deebf6; color: #2d5279; }
+
+.day-card::after {
+  content: "";
+  position: absolute;
+  right: 24px;
+  top: 52%;
+  width: 9px;
+  height: 9px;
+  border-top: 3px solid var(--art-tab);
+  border-right: 3px solid var(--art-tab);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.transition-card::before, .report-card::before {
+  content: "";
+  position: absolute;
+  inset: -12px auto auto calc(50% - 42px);
+  width: 84px;
+  height: 24px;
+  background: repeating-linear-gradient(45deg, #ffe68dc9 0 6px, #ffc646cc 6px 12px);
+  transform: rotate(-4deg);
+  box-shadow: 0 1px 1px #71382c33;
+  pointer-events: none;
+}
+
+.transition-tag {
+  background: #145e58;
+  color: #fff1c7;
+}
+
+.transition-next-box, .report-row {
+  background: #f8ecd2;
+  border-color: #d5b286;
+}
+
+.transition-next-box {
+  background: repeating-linear-gradient(transparent 0 18px, #4d969e24 18px 19px), #fff1cd;
+}
+
+.report-row-score { color: #0c5d56; }
+.report-badge { transform: rotate(5deg); box-shadow: inset 0 0 0 2px currentColor; }
+.report-stars { text-shadow: 0 2px #744d2d; }
+.btn-ghost { background: #fff6dc; border-color: #d5b286; }
+
+.transition-card::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  width: 85%;
+  height: min(21vh, 172px);
+  bottom: 110%;
+  left: 8%;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 160'%3E\
+    %3Cpath d='M4 138C106 161 159 83 103 73C36 60 78 182 201 81' stroke='%23966942' stroke-width='3' stroke-dasharray='7 7' fill='none'/%3E\
+    %3Cpath d='M143 54L287 16L205 112L191 78Z' fill='%23fffdf0' stroke='%232e4f60' stroke-width='4' stroke-linejoin='round'/%3E\
+    %3Cpath d='M191 78L287 16L214 70L205 112Z' fill='%2397d8de' stroke='%232e4f60' stroke-width='3' stroke-linejoin='round'/%3E\
+    %3Cpath d='M156 30L146 15M135 40L120 35M238 92L252 102M247 76L264 79' stroke='%23de6b39' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Keep the front row's half-second phone bar clear of feedback. */
+.class-feedback {
+  top: 181px;
+  bottom: auto;
+}
+
+/* Paint press and alert feedback without scaling a live hit target. */
+.action-btn:active:not(:disabled) {
+  transform: none;
+  filter: brightness(.87);
+}
+
+.seat-card.is-phone-urgent {
+  animation-name: art-urgent;
+}
+
+@keyframes art-urgent {
+  to {
+    border-color: #fffacd;
+    box-shadow: inset 0 0 0 3px #cf2425, inset 0 0 18px #ff583caa;
   }
 }

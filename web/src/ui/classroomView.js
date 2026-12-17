@@ -1,5 +1,5 @@
 import { CLASS_STATE_LABELS, DISCIPLINE_ACTIONS } from '../core/constants.js';
-import { renderSeatStudentSvg } from './svgArt.js';
+import { renderSeatStudentSvg, renderClassSceneSvg } from './svgArt.js';
 
 export function createClassroomView(
   container,
@@ -44,6 +44,7 @@ export function createClassroomView(
         <span class="class-combo-badge" data-testid="class-combo" hidden>连击×2</span>
       </div>
 
+      <div class="art-room-layer" aria-hidden="true">${renderClassSceneSvg()}</div>
       <!-- 6 Student Desks (3×2 mobile-friendly grid) -->
       <div class="seats-grid" data-tutorial-target="class-seats" data-testid="class-seats"></div>
 
