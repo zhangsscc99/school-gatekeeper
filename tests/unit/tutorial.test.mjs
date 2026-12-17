@@ -20,27 +20,28 @@ function createMockStorage() {
   };
 }
 
-test('Tutorial: unlocks strictly in SPEC §4 order, 5 bubbles in Day 1, <= 1 sentence each', () => {
+test('Tutorial: Classroom-first order, teaches scoring & both difficulties, <= 1 concise sentence each', () => {
   const ids = TUTORIAL_STEPS.map((s) => s.id);
   assert.deepEqual(ids, [
-    'gate_scarf',
-    'class_lookback',
+    'class_goal_score',
+    'class_lookback_timing',
     'class_progress',
-    'class_phone',
-    'gate_hair',
+    'class_escalation',
+    'class_timed_catch',
+    'class_phone_window',
+    'gate_goal_score',
+    'gate_actions',
     'gate_search',
-    'gate_combo_mistake',
     'gate_daily_rule',
   ]);
+
+  // First step in both classroom and gate must explain scoring/pass line
+  assert.ok(TUTORIAL_STEPS[0].text.includes('60分过关'));
+  assert.ok(TUTORIAL_STEPS.find((s) => s.stage === 'first_gate').text.includes('60分过关'));
 
   for (const step of TUTORIAL_STEPS) {
     assert.ok(step.text.length <= 36, `Bubble text should be concise <= 1 sentence: ${step.text}`);
   }
-
-  const d1Count = TUTORIAL_STEPS.filter((s) =>
-    ['d1_gate_am', 'first_class', 'd1_gate_pm'].includes(s.stage)
-  ).length;
-  assert.ok(d1Count >= 3 && d1Count <= 5, `Day 1 bubble count (${d1Count}) must be within 3-5`);
 });
 
 test('Tutorial: yields on player action, returns after timer, triggers skippable 3-5s beat', () => {
@@ -48,11 +49,11 @@ test('Tutorial: yields on player action, returns after timer, triggers skippable
   const storage = createMockStorage();
   const tut = createTutorialEngine({ storage });
 
-  const step1 = tut.enterStage('d1_gate_am');
-  assert.equal(step1.id, 'gate_scarf');
+  const step1 = tut.enterStage('first_class');
+  assert.equal(step1.id, 'class_goal_score');
 
   // 1st player action: yields bubble without blocking
-  const act1 = tut.notifyGameplayAction('gate_judge');
+  const act1 = tut.notifyGameplayAction('class_lookback');
   assert.equal(act1.yielded, true);
   assert.equal(tut.getSnapshot().yielding, true);
 
@@ -60,12 +61,21 @@ test('Tutorial: yields on player action, returns after timer, triggers skippable
   tut.tick(TUTORIAL_YIELD_RETURN_MS);
   assert.equal(tut.getSnapshot().yielding, false);
 
-  // 2nd player action -> completes step and triggers beat
-  const act2 = tut.notifyGameplayAction('gate_judge');
+  // 2nd player action -> advances to Difficulty #1 step
+  const act2 = tut.notifyGameplayAction('class_lookback');
   assert.equal(act2.completed, true);
-  assert.equal(act2.beatTriggered, true);
+  assert.equal(tut.getSnapshot().activeStep.id, 'class_lookback_timing');
+
+  // Advance remaining steps in first_class via nextStep -> final step triggers beat
+  tut.nextStep(); // class_lookback_timing -> class_progress
+  tut.nextStep(); // class_progress -> class_escalation
+  tut.nextStep(); // class_escalation -> class_timed_catch
+  tut.nextStep(); // class_timed_catch -> class_phone_window
+  const finalRes = tut.nextStep(); // completes class_phone_window -> triggers beat!
+  assert.equal(finalRes.beatTriggered, true);
   assert.ok(tut.getSnapshot().activeBeat);
   assert.equal(tut.getSnapshot().activeBeat.totalMs, TUTORIAL_BEAT_DURATION_MS);
+  assert.equal(tut.getSnapshot().firstRunDone, true);
 
   // Beat can be skipped immediately
   assert.equal(tut.skipBeat(), true);
@@ -76,11 +86,10 @@ test('Tutorial: skipAll persists under sgk.* prefix and shows 0 bubbles after re
   const storage = createMockStorage();
   const tut1 = createTutorialEngine({ storage });
 
-  assert.ok(tut1.enterStage('d1_gate_am'));
+  assert.ok(tut1.enterStage('first_class'));
   tut1.skipAll();
   assert.equal(tut1.getSnapshot().activeStep, null);
 
-  // All storage keys must use sgk. prefix
   for (const key of Object.keys(storage.dump())) {
     assert.ok(key.startsWith('sgk.'), `Key ${key} must start with sgk.`);
   }
@@ -88,9 +97,8 @@ test('Tutorial: skipAll persists under sgk.* prefix and shows 0 bubbles after re
 
   // Simulated reload with same storage -> 0 bubbles on every stage
   const tut2 = createTutorialEngine({ storage });
-  assert.equal(tut2.enterStage('d1_gate_am'), null);
   assert.equal(tut2.enterStage('first_class'), null);
-  assert.equal(tut2.enterStage('d1_gate_pm'), null);
-  assert.equal(tut2.enterStage('d2_gate_am'), null);
+  assert.equal(tut2.enterStage('first_gate'), null);
+  assert.equal(tut2.enterStage('gate_search_stage'), null);
   assert.equal(tut2.getSnapshot().bubblesShownCount, 0);
 });

@@ -1280,3 +1280,456 @@ body {
     transform: translateX(-1px);
   }
 }
+
+
+/* =========================================================
+ * v2A Appended Styles (Audio Controls, Level Cards, Gate Clarity,
+ * Classroom Timed Catch & Rush Write) — Existing art styles untouched
+ * ========================================================= */
+
+.top-audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.top-audio-controls .btn-mute {
+  font-size: 11px;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+
+/* Home Level List & Scoring Quick-Guide */
+.home-score-guide {
+  background: #fffdf8;
+  border: 1.5px solid #decba8;
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.home-score-guide strong {
+  color: var(--chalkboard);
+}
+
+.level-card {
+  background: var(--card);
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.level-card.is-featured {
+  border-color: #d93829;
+  background: #fffdf9;
+  box-shadow: 0 3px 10px rgba(217, 56, 41, 0.1);
+}
+
+.level-card.is-passed {
+  border-color: #86efac;
+}
+
+.level-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.level-type-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.level-type-pill.type-classroom {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.level-type-pill.type-gate {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.level-stars-badge {
+  font-size: 12px;
+  font-weight: 800;
+  color: #d97706;
+  letter-spacing: 1px;
+}
+
+.level-card-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.level-best-score {
+  font-weight: 700;
+  color: var(--chalkboard);
+}
+
+/* Gate Clarity Upgrade: Circular Countdown Ring, Checklist & Callouts */
+.score-pill.score-passing {
+  background: #dcfce7;
+  border-color: #4ade80;
+  color: #166534;
+}
+
+.student-name-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.student-verdict-hint {
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.student-verdict-hint.hint-danger {
+  color: #dc2626;
+}
+
+.student-verdict-hint.hint-warn {
+  color: #d97706;
+}
+
+.student-verdict-hint.hint-clean {
+  color: #15803d;
+}
+
+.dwell-ring-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dwell-ring-svg {
+  width: 44px;
+  height: 44px;
+  transform: rotate(-90deg);
+}
+
+.dwell-ring-bg {
+  fill: none;
+  stroke: #e5dfd2;
+  stroke-width: 4;
+}
+
+.dwell-ring-fg {
+  fill: none;
+  stroke: var(--green);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.08s linear, stroke 0.15s ease;
+}
+
+.dwell-ring-wrap.is-warn .dwell-ring-fg {
+  stroke: #f59e0b;
+}
+
+.dwell-ring-wrap.is-urgent .dwell-ring-fg {
+  stroke: #dc2626;
+}
+
+.dwell-ring-wrap.is-urgent {
+  animation: urgentPulse 0.3s infinite alternate;
+}
+
+.dwell-ring-text {
+  position: absolute;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.dwell-ring-wrap.is-urgent .dwell-ring-text {
+  color: #dc2626;
+}
+
+.gate-checklist {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+
+.check-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.check-pill.status-violation {
+  background: #fee2e2;
+  color: #b91c1c;
+  border-color: #f87171;
+}
+
+.check-pill.status-ok {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #86efac;
+}
+
+.check-pill.status-exempt {
+  background: #fef9c3;
+  color: #854d0e;
+  border-color: #facc15;
+  border-style: dashed;
+}
+
+.check-pill.status-suspicious {
+  background: #ffedd5;
+  color: #c2410c;
+  border-color: #fb923c;
+}
+
+.check-pill.status-unchecked {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.gate-art-compact {
+  position: relative;
+  width: 210px;
+  height: 185px;
+}
+
+.student-art-inner {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.student-callout-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.violation-callout {
+  position: absolute;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.violation-callout.is-danger {
+  background: #dc2626;
+  color: #fff;
+  border: 1.5px solid #fef2f2;
+  animation: urgentPulse 0.45s infinite alternate;
+}
+
+.violation-callout.is-clue {
+  background: #f59e0b;
+  color: #1c1917;
+  border: 1.5px solid #fffbeb;
+  animation: urgentPulse 0.45s infinite alternate;
+}
+
+.violation-callout.is-exempt {
+  background: #fef08a;
+  color: #713f12;
+  border: 1px dashed #ca8a04;
+}
+
+.violation-callout.is-subtle {
+  background: #e0e7ff;
+  color: #3730a3;
+  border: 1px solid #818cf8;
+}
+
+.callout-neck {
+  top: 50%;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin: 0 auto;
+}
+
+.callout-hair {
+  top: 40%;
+  left: -6px;
+}
+
+.callout-chest {
+  top: 66%;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin: 0 auto;
+}
+
+.callout-late {
+  top: 4px;
+  right: -6px;
+}
+
+.callout-hand {
+  bottom: 14px;
+  right: -6px;
+}
+
+.callout-bag {
+  bottom: 4px;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin: 0 auto;
+}
+
+/* Classroom v2: Compact Timer, Score Pass Indicator, Escape Warning & Rush Write */
+.board-timer.is-urgent-timer {
+  color: #fca5a5;
+  animation: urgentPulse 0.35s infinite alternate;
+}
+
+.class-score-pill {
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.class-score-pill.is-passing {
+  background: #16a34a;
+  color: #fff;
+}
+
+.class-status-pill.is-rush {
+  background: #f59e0b;
+  color: #1c1917;
+}
+
+.class-combo-badge {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #f59e0b;
+  white-space: nowrap;
+}
+
+.class-combo-badge[hidden] {
+  display: none;
+}
+
+.btn-lookback.is-rush-write {
+  background: linear-gradient(180deg, #16a34a 0%, #15803d 100%);
+  color: #fff;
+  box-shadow: 0 4px 0 #14532d;
+}
+
+.seat-card.is-phone-urgent {
+  animation: urgentGlow 0.28s ease-in-out infinite alternate;
+}
+
+.seat-card.is-hiding {
+  border-color: #ea580c;
+  background: #fff7ed;
+  animation: hidingBorderGlow 0.24s ease-in-out infinite alternate;
+}
+
+.seat-card.is-hiding .seat-art {
+  animation: hidingShake 0.22s linear infinite;
+}
+
+@keyframes urgentGlow {
+  from {
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.25);
+  }
+  to {
+    box-shadow: 0 0 0 5px rgba(220, 38, 38, 0.6);
+  }
+}
+
+@keyframes hidingBorderGlow {
+  from {
+    box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.25);
+  }
+  to {
+    box-shadow: 0 0 0 5px rgba(234, 88, 12, 0.55);
+  }
+}
+
+.seat-card.is-escaped {
+  border-color: #94a3b8;
+  background: #f1f5f9;
+  opacity: 0.92;
+}
+
+.seat-card.is-escaped .seat-state-tag {
+  color: #dc2626;
+}
+
+.seat-card.is-blind-warnable {
+  border-color: #f59e0b;
+  border-style: dashed;
+  background: #fffbeb;
+}
+
+.catch-window-bar {
+  background: rgba(180, 83, 9, 0.92);
+}
+
+.catch-window-bar.is-phone-bar,
+.catch-window-bar.is-closing-fast {
+  background: rgba(185, 28, 28, 0.95);
+}
+
+.report-score-tip {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  padding: 4px 6px;
+  background: #f5efe3;
+  border-radius: 8px;
+}
+
+@keyframes hidingShake {
+  0% {
+    transform: translateX(-1.5px) translateY(0);
+  }
+  50% {
+    transform: translateX(1.5px) translateY(1px);
+  }
+  100% {
+    transform: translateX(-1.5px) translateY(0);
+  }
+}

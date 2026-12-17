@@ -1,32 +1,38 @@
 import { createSfxEngine } from './audio/sfx.js';
-import { CONTRABAND_INFO, STORAGE_PREFIX } from './core/constants.js';
+import { CONTRABAND_INFO, PASS_SCORE, STORAGE_PREFIX } from './core/constants.js';
 import { createClassroomEngine } from './core/classroomEngine.js';
-import { DAYS, getDayConfig } from './core/days.js';
+import { getDayConfig, getLevelConfig, getNextLevelConfig, LEVELS } from './core/days.js';
 import { createGateEngine } from './core/gateEngine.js';
-import { calculateDaySettlement } from './core/scoring.js';
+import { calculateDaySettlement, calculateLevelSettlement } from './core/scoring.js';
 import { createTutorialEngine } from './core/tutorialEngine.js';
 import { createClassroomView } from './ui/classroomView.js';
 import { createGateView } from './ui/gateView.js';
 import { renderSettlementView } from './ui/settlementView.js';
 import { createTutorialOverlay } from './ui/tutorialOverlay.js';
 
-const UNLOCKED_DAY_KEY = `${STORAGE_PREFIX}progress.maxDay`;
+const LEVEL_PROGRESS_KEY = `${STORAGE_PREFIX}levels.progress`;
 
-function readUnlockedDay() {
+function readLevelProgress() {
   try {
-    const val = Number(localStorage.getItem(UNLOCKED_DAY_KEY) || '1');
-    return Number.isFinite(val) && val >= 1 ? Math.min(val, DAYS.length) : 1;
+    const raw = localStorage.getItem(LEVEL_PROGRESS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return 1;
+    return {};
   }
 }
 
-function saveUnlockedDay(dayNum) {
+function saveLevelResult(levelId, { score, stars, passed }) {
   try {
-    const current = readUnlockedDay();
-    if (dayNum > current) {
-      localStorage.setItem(UNLOCKED_DAY_KEY, String(Math.min(dayNum, DAYS.length)));
-    }
+    const progress = readLevelProgress();
+    const prev = progress[levelId] || { bestScore: 0, bestStars: 0, passed: false };
+    progress[levelId] = {
+      bestScore: Math.max(prev.bestScore || 0, Math.round(score || 0)),
+      bestStars: Math.max(prev.bestStars || 0, stars || 0),
+      passed: Boolean(prev.passed || passed),
+    };
+    localStorage.setItem(LEVEL_PROGRESS_KEY, JSON.stringify(progress));
   } catch {
     // ignore storage errors
   }
@@ -36,6 +42,7 @@ const appRoot = document.getElementById('app-stage');
 const topTitleEl = document.getElementById('top-title');
 const topDayEl = document.getElementById('top-day-pill');
 const muteBtn = document.getElementById('btn-mute');
+const bgmBtn = document.getElementById('btn-bgm-toggle');
 const tutorialRoot = document.getElementById('tutorial-layer');
 
 const sfx = createSfxEngine();
@@ -43,24 +50,36 @@ const tutorial = createTutorialEngine();
 
 let lastBeatStepId = null;
 
-function syncMuteButton() {
-  const muted = sfx.isMuted();
-  muteBtn.textContent = muted ? '静音' : '音效';
-  muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
-  muteBtn.classList.toggle('is-muted', muted);
+function syncAudioButtons() {
+  const sfxMuted = sfx.isMuted();
+  muteBtn.textContent = sfxMuted ? '音效 关' : '音效 开';
+  muteBtn.setAttribute('aria-pressed', sfxMuted ? 'true' : 'false');
+  muteBtn.classList.toggle('is-muted', sfxMuted);
+
+  const bgmMuted = sfx.isBgmMuted();
+  bgmBtn.textContent = bgmMuted ? '音乐 关' : '音乐 开';
+  bgmBtn.setAttribute('aria-pressed', bgmMuted ? 'true' : 'false');
+  bgmBtn.classList.toggle('is-muted', bgmMuted);
 }
 
 muteBtn.addEventListener('click', () => {
   sfx.toggleMute();
-  syncMuteButton();
+  syncAudioButtons();
+  if (!sfx.isMuted()) {
+    sfx.play('tap');
+  }
 });
-syncMuteButton();
+
+bgmBtn.addEventListener('click', () => {
+  sfx.toggleBgmMute();
+  syncAudioButtons();
+});
+
+syncAudioButtons();
 
 const app = {
-  screen: 'home', // 'home' | 'gate' | 'classroom' | 'transition' | 'settlement'
-  dayConfig: DAYS[0],
-  phaseIndex: 0,
-  phaseResults: [],
+  screen: 'home', // 'home' | 'classroom' | 'gate' | 'settlement'
+  currentLevel: LEVELS[0],
   caughtAtGateIds: new Set(),
   activeEngine: null,
   activeView: null,
@@ -107,28 +126,53 @@ function renderHome() {
   app.screen = 'home';
   app.activeEngine = null;
   app.activeView = null;
+  sfx.setBgmMode('none');
   tutorial.enterStage(null);
   renderTutorial();
 
   topTitleEl.textContent = '值日老师';
-  topDayEl.textContent = '校园值日';
+  topDayEl.textContent = `共 ${LEVELS.length} 关`;
 
-  const unlockedDay = readUnlockedDay();
-  const dayCards = DAYS.map((day) => {
-    const isRecommended = day.dayNumber === 1;
+  const progress = readLevelProgress();
+  let recommendedLevel = LEVELS[0];
+  for (const lv of LEVELS) {
+    if (!progress[lv.id]?.passed) {
+      recommendedLevel = lv;
+      break;
+    }
+  }
+
+  const levelCards = LEVELS.map((lv) => {
+    const rec = progress[lv.id];
+    const stars = rec?.bestStars || 0;
+    const starText = rec?.passed
+      ? '★'.repeat(stars) + '☆'.repeat(3 - stars)
+      : '未过关';
+    const bestText =
+      rec && rec.bestScore > 0
+        ? `最高 ${rec.bestScore}/100 分`
+        : `过关线 ${lv.passScore} 分`;
+    const isRecommended = lv.id === recommendedLevel.id;
+    const durationSec = Math.round(lv.durationMs / 1000);
+
     return `
       <button
         type="button"
-        class="day-card ${isRecommended ? 'is-featured' : ''}"
-        data-day="${day.dayNumber}"
-        data-testid="start-day-${day.dayNumber}"
+        class="level-card ${isRecommended ? 'is-featured' : ''} ${rec?.passed ? 'is-passed' : ''}"
+        data-level-id="${lv.id}"
+        data-level-num="${lv.levelNumber}"
+        data-testid="start-level-${lv.levelNumber}"
       >
-        <div class="day-card-top">
-          <span class="day-badge">第 ${day.dayNumber} 天 · ${day.weekday}</span>
-          ${day.dayNumber <= unlockedDay ? '<span class="day-tag">可游玩</span>' : '<span class="day-tag tag-open">试玩</span>'}
+        <div class="level-card-top">
+          <span class="level-type-pill type-${lv.type}">${lv.typeLabel} · ${lv.weekday}</span>
+          <span class="level-stars-badge">${starText}</span>
         </div>
-        <div class="day-card-title">${day.title}</div>
-        <div class="day-card-sub">${day.subtitle}</div>
+        <div class="day-card-title">${lv.title}</div>
+        <div class="day-card-sub">${lv.subtitle}</div>
+        <div class="level-card-bottom">
+          <span>时长 ${durationSec}s · ${lv.type === 'classroom' ? '4 次回头' : lv.allowSearch ? '4 次搜包' : '仪表检查'}</span>
+          <span class="level-best-score">${bestText}</span>
+        </div>
       </button>
     `;
   }).join('');
@@ -138,62 +182,62 @@ function renderHome() {
       <div class="home-hero">
         <div class="armband-badge">值 日 老 师</div>
         <h1 class="home-title">《值日老师》</h1>
-        <p class="home-subtitle">校门口晨检押注搜包 × 课堂四次回头抓现行</p>
+        <p class="home-subtitle">课堂回头抓现行 × 校门晨检押注搜包</p>
         <div class="home-pills">
+          <span>每节课=独立关卡</span>
           <span>60 分过关</span>
-          <span>搜包 4 次</span>
-          <span>回头 4 次</span>
-          <span>0.5s 抓手机</span>
+          <span>20s 紧凑课堂</span>
+          <span>回头+限时快点</span>
         </div>
       </div>
 
+      <div class="home-score-guide" data-testid="home-score-guide">
+        <strong>怎么得分（满 100 分，${PASS_SCORE} 分过关）：</strong>
+        课堂写满板书 +45 分，抓作弊 +8~18 分/人（连击加分、慢点脱逃 -3 分）；
+        校门照校规清单判对 +10×连击，错拦重扣 -15 分。
+      </div>
+
       <button type="button" class="action-btn btn-start-main" data-testid="btn-start-game">
-        <span class="btn-main">开始值日（第一天）</span>
-        <span class="btn-sub">边玩边学 · 无弹窗规则书</span>
+        <span class="btn-main">开始上课：${recommendedLevel.title}</span>
+        <span class="btn-sub">先玩课堂回头抓 · 边玩边学怎么拿高分</span>
       </button>
 
-      <div class="day-list">
-        <div class="day-list-title">选择值日日程（3 天全部开放体验）</div>
-        ${dayCards}
+      <div class="day-list" data-testid="level-list">
+        <div class="day-list-title">关卡列表（每关独立过关分与星级，均可随时重玩）</div>
+        ${levelCards}
       </div>
     </div>
   `;
 
   appRoot
     .querySelector('[data-testid="btn-start-game"]')
-    .addEventListener('click', () => startDay(1));
+    .addEventListener('click', () => startLevel(recommendedLevel.id));
 
-  appRoot.querySelectorAll('.day-card').forEach((card) => {
+  appRoot.querySelectorAll('.level-card').forEach((card) => {
     card.addEventListener('click', () => {
-      startDay(Number(card.dataset.day));
+      startLevel(card.dataset.levelId);
     });
   });
 }
 
-function startDay(dayNumber) {
-  app.dayConfig = getDayConfig(dayNumber);
-  app.phaseIndex = 0;
-  app.phaseResults = [];
-  app.caughtAtGateIds = new Set();
-  startPhase(0);
+function startLevel(idOrNumber) {
+  const level = getLevelConfig(idOrNumber);
+  app.currentLevel = level;
+  topTitleEl.textContent = level.title;
+  topDayEl.textContent = `第${level.levelNumber}关 · ${level.weekday}`;
+  sfx.play('start');
+
+  if (level.type === 'classroom') {
+    startClassroomLevel(level);
+  } else {
+    startGateLevel(level);
+  }
 }
 
-function startPhase(phaseIdx) {
-  const phase = app.dayConfig.phases[phaseIdx];
-  if (!phase) {
-    finishDay();
-    return;
-  }
-
-  app.phaseIndex = phaseIdx;
-  topTitleEl.textContent = phase.label;
-  topDayEl.textContent = `D${app.dayConfig.dayNumber} · ${app.dayConfig.weekday}`;
-
-  if (phase.type === 'gate') {
-    startGatePhase(phase);
-  } else {
-    startClassroomPhase(phase);
-  }
+function startDay(dayNumber) {
+  const day = getDayConfig(dayNumber);
+  const firstPhase = day.phases[0] || LEVELS[0];
+  startLevel(firstPhase.id);
 }
 
 function playStudentClueSfx(student) {
@@ -204,13 +248,15 @@ function playStudentClueSfx(student) {
   }
 }
 
-function startGatePhase(phase) {
+function startGateLevel(level) {
   app.screen = 'gate';
   app.lastGateStudentIndex = -1;
+  sfx.setBgmMode('gate');
+  sfx.setBgmIntensity({ chaos: 0, urgent: false, lookingBack: false });
 
   const engine = createGateEngine({
-    ...phase,
-    seed: app.dayConfig.seed + app.phaseIndex * 97,
+    ...level,
+    seed: level.seed,
   });
 
   const view = createGateView(appRoot, {
@@ -258,40 +304,42 @@ function startGatePhase(phase) {
     }
 
     if (snap.finished) {
-      completeCurrentPhase(engine.getSummary());
+      completeLevel(engine.getSummary());
     }
   }
 
-  tutorial.enterStage(phase.tutorialStage || null);
+  tutorial.enterStage(level.tutorialStage || null);
   syncGateAndCheckEnd();
 }
 
 function handleGateJudgeFeedback(res, view) {
   if (res.correct) {
-    sfx.play('correct');
+    sfx.play('correct', res.combo);
     const verb = res.decision === 'block' ? '拦下正确' : '放行正确';
     const comboSuffix = res.combo >= 2 ? ` · ${res.combo}连击!` : '';
-    view.showFeedback(`${verb} +${res.deltaScore}${comboSuffix}`, 'good');
+    view.showFeedback(`${verb} +${res.deltaScore} 分${comboSuffix}`, 'good');
   } else {
     sfx.play('wrong');
     if (res.outcome === 'wrong_block') {
       view.showFeedback(`错拦好学生！重扣 ${Math.abs(res.deltaScore)} 分（连击清零）`, 'bad');
     } else if (res.outcome === 'timeout_missed') {
-      view.showFeedback(`学生溜进校门了！漏放 ${res.deltaScore} 分`, 'bad');
+      view.showFeedback(`超时学生溜进去了！漏放 ${res.deltaScore} 分`, 'bad');
     } else {
       view.showFeedback(`漏放违规学生！${res.deltaScore} 分（连击清零）`, 'bad');
     }
   }
 }
 
-function startClassroomPhase(phase) {
+function startClassroomLevel(level) {
   app.screen = 'classroom';
   app.classProgressNotified = false;
   app.classProgressAccumMs = 0;
+  sfx.setBgmMode('classroom');
+  sfx.setBgmIntensity({ chaos: 0, urgent: false, lookingBack: false });
 
   const engine = createClassroomEngine({
-    ...phase,
-    seed: app.dayConfig.seed + app.phaseIndex * 131,
+    ...level,
+    seed: level.seed,
     caughtAtGateIds: [...app.caughtAtGateIds],
   });
 
@@ -303,36 +351,105 @@ function startClassroomPhase(phase) {
       if (res.phoneAlerts.length > 0) {
         sfx.play('phoneAlert');
         view.showFeedback('有人玩手机！0.5 秒内快点抓现行！', 'urgent');
+      } else if (res.activeTargets.length > 0) {
+        view.showFeedback(
+          `发现 ${res.activeTargets.length} 人作弊！快点他们，慢了要藏桌！`,
+          'urgent'
+        );
       } else if (res.feignedCount > 0) {
-        view.showFeedback('回头太勤，有同学装乖了！', 'warn');
+        view.showFeedback('回头太勤，有同学提前装乖了！', 'warn');
       } else {
-        view.showFeedback(`回头巡查（剩 ${res.lookbacksLeft} 次）`, 'neutral');
+        view.showFeedback(`回头扑空（剩 ${res.lookbacksLeft} 次）可提前转回`, 'neutral');
       }
       tutorial.notifyGameplayAction('class_lookback');
-      view.render(engine.getSnapshot());
+      const snap = engine.getSnapshot();
+      sfx.setBgmIntensity({
+        chaos: snap.chaosRatio,
+        urgent: snap.remainingMs <= 7000,
+        lookingBack: true,
+      });
+      view.render(snap);
       renderTutorial();
+    },
+    onTurnBackEarly() {
+      const res = engine.turnBackEarly();
+      if (!res.ok) return;
+      sfx.play('turnBack');
+      view.showFeedback('提前转回写板书，抢回宝贵进度！', 'neutral');
+      const snap = engine.getSnapshot();
+      sfx.setBgmIntensity({
+        chaos: snap.chaosRatio,
+        urgent: snap.remainingMs <= 7000,
+        lookingBack: false,
+      });
+      view.render(snap);
+      renderTutorial();
+    },
+    onRushWrite() {
+      const res = engine.rushWrite();
+      if (!res.ok) return;
+      sfx.play('chalk');
+      const snap = engine.getSnapshot();
+      view.render(snap);
+      if (snap.finished) {
+        completeLevel(engine.getSummary());
+      }
+    },
+    onBlindWarn(studentId) {
+      const res = engine.blindWarn(studentId);
+      if (!res.ok) {
+        if (res.reason === 'cooldown') {
+          view.showFeedback('背身盲警冷却中，先连点加速板书！', 'neutral');
+        }
+        return;
+      }
+      if (res.hit) {
+        sfx.playScoreThrill(res.combo);
+        view.showFeedback(`背身盲警命中 ${res.student.name}！+${res.earnedPoints} 分`, 'good');
+      } else {
+        sfx.play('wrong');
+        view.showFeedback(`盲警冤枉了 ${res.student.name}！-${res.penalty} 分`, 'bad');
+      }
+      view.render(engine.getSnapshot());
     },
     onCatchStudent(studentId, actionId) {
       const res = engine.catchStudent(studentId, actionId);
       if (!res.ok) {
         if (res.reason === 'phone_window_missed') {
-          sfx.play('wrong');
-          view.showFeedback('慢了一步！手机已经收进抽屉了', 'bad');
+          sfx.play('escape');
+          view.showFeedback('慢了一步！手机已经藏进抽屉抓不到了！', 'bad');
+        } else if (res.reason === 'escaped_in_desk') {
+          sfx.play('escape');
+          view.showFeedback('点慢了！他已经藏进抽屉/装认真了！', 'bad');
         } else if (res.reason === 'feigning_good') {
           view.showFeedback('他在装认真，抓不到现行！', 'warn');
+        } else if (res.reason === 'not_misbehaving') {
+          sfx.play('wrong');
+          view.showFeedback(`点错认真听讲的 ${res.student.name}！-${res.penalty} 分`, 'bad');
         } else if (res.reason === 'not_looking_back') {
-          view.showFeedback('先点「回头巡查」再点学生！', 'neutral');
+          view.showFeedback('先点下方「回头抓现行」再点作弊同学！', 'neutral');
         }
+        view.render(engine.getSnapshot());
         return;
       }
 
-      sfx.play('catch');
+      sfx.play('catch', res.combo);
+      const comboText = res.combo >= 2 ? ` · ${res.combo}连击!` : '';
       if (res.becameRepeatOffender) {
-        view.showFeedback(`锁定惯犯 ${res.student.name}！${res.actionLabel}成功 +${res.earnedPoints}（老实10s）`, 'good');
+        view.showFeedback(
+          `锁定惯犯 ${res.student.name}！+${res.earnedPoints} 分${comboText}`,
+          'good'
+        );
       } else if (res.wasPhone) {
-        view.showFeedback(`0.5s 抓包手机成功！${res.actionLabel} +${res.earnedPoints}`, 'good');
+        view.showFeedback(
+          `0.5s 抓手机成功！+${res.earnedPoints} 分${comboText}`,
+          'good'
+        );
       } else {
-        view.showFeedback(`${res.actionLabel} ${res.student.name} +${res.earnedPoints}（老实10s）`, 'good');
+        view.showFeedback(
+          `${res.actionLabel} ${res.student.name} +${res.earnedPoints} 分${comboText}`,
+          'good'
+        );
       }
       tutorial.notifyGameplayAction('class_catch');
       view.render(engine.getSnapshot());
@@ -343,72 +460,43 @@ function startClassroomPhase(phase) {
   app.activeEngine = engine;
   app.activeView = view;
 
-  tutorial.enterStage(phase.tutorialStage || null);
+  tutorial.enterStage(level.tutorialStage || null);
   view.render(engine.getSnapshot());
   renderTutorial();
 }
 
-function completeCurrentPhase(summary) {
-  sfx.play('bell');
-  app.phaseResults.push(summary);
+function completeLevel(summary) {
+  sfx.setBgmMode('none');
   if (summary.type === 'gate' && Array.isArray(summary.caughtStudentIds)) {
     for (const id of summary.caughtStudentIds) {
       app.caughtAtGateIds.add(id);
     }
   }
 
-  const nextPhase = app.dayConfig.phases[app.phaseIndex + 1];
-  if (!nextPhase) {
-    finishDay();
-    return;
-  }
-
-  app.screen = 'transition';
-  app.activeEngine = null;
-  app.activeView = null;
-  // Clear stage bubble while showing transition card (keep any active beat playing smoothly)
-  tutorial.enterStage(null);
-  renderTutorial();
-
-  const detailText =
-    summary.type === 'gate'
-      ? `本轮校门得分 ${summary.score}/${summary.maxScore} · 正确 ${summary.correctCount} · 最高连击 ${summary.maxCombo}`
-      : `本课得分 ${summary.score}/${summary.maxScore} · 板书进度 ${summary.progress}% · 抓捕 ${summary.catchesTotal} 次`;
-
-  appRoot.innerHTML = `
-    <div class="transition-screen" data-testid="phase-transition">
-      <div class="transition-card">
-        <div class="transition-tag">环节结束</div>
-        <h2 class="transition-title">${summary.label}</h2>
-        <p class="transition-detail" data-testid="transition-detail">${detailText}</p>
-        <div class="transition-next-box">
-          <div class="transition-next-label">下一环节</div>
-          <div class="transition-next-name">${nextPhase.label}</div>
-        </div>
-        <button type="button" class="action-btn btn-primary" data-testid="btn-continue-phase">
-          进入下一环节
-        </button>
-      </div>
-    </div>
-  `;
-
-  appRoot
-    .querySelector('[data-testid="btn-continue-phase"]')
-    .addEventListener('click', () => startPhase(app.phaseIndex + 1));
-}
-
-function finishDay() {
-  const settlement = calculateDaySettlement({
-    dayNumber: app.dayConfig.dayNumber,
-    weekday: app.dayConfig.weekday,
-    phaseResults: app.phaseResults,
+  const level = app.currentLevel;
+  const settlement = calculateLevelSettlement({
+    levelId: level.id,
+    levelNumber: level.levelNumber,
+    label: level.title,
+    weekday: level.weekday,
+    type: level.type,
+    summary,
   });
 
-  if (app.dayConfig.dayNumber === 1) {
+  if (level.id === 'lv1_class_cn') {
     tutorial.markFirstRunDone();
   }
+
+  saveLevelResult(level.id, {
+    score: settlement.totalScore,
+    stars: settlement.stars,
+    passed: settlement.passed,
+  });
+
   if (settlement.passed) {
-    saveUnlockedDay(app.dayConfig.dayNumber + 1);
+    sfx.play('pass');
+  } else {
+    sfx.play('fail');
   }
 
   showSettlementScreen(settlement);
@@ -418,17 +506,21 @@ function showSettlementScreen(settlement) {
   app.screen = 'settlement';
   app.activeEngine = null;
   app.activeView = null;
+  sfx.setBgmMode('none');
   tutorial.enterStage(null);
   renderTutorial();
 
-  topTitleEl.textContent = `第 ${settlement.dayNumber} 天结算`;
+  topTitleEl.textContent = `${settlement.label || '本关'} 结算`;
   topDayEl.textContent = settlement.passed ? '已过关' : '未过关';
 
-  const hasNextDay = settlement.dayNumber < DAYS.length;
+  const nextLevel = getNextLevelConfig(settlement.levelId);
   renderSettlementView(appRoot, settlement, {
-    hasNextDay,
-    onNextDay: () => startDay(settlement.dayNumber + 1),
-    onReplayDay: () => startDay(settlement.dayNumber),
+    hasNextLevel: Boolean(nextLevel),
+    nextLevelLabel: nextLevel?.title || '',
+    onNextLevel: () => {
+      if (nextLevel) startLevel(nextLevel.id);
+    },
+    onReplayLevel: () => startLevel(settlement.levelId || app.currentLevel.id),
     onHome: () => renderHome(),
   });
 }
@@ -444,29 +536,36 @@ function stepSimulation(dtMs) {
       }
     }
     const snap = app.activeEngine.getSnapshot();
+    const dwellRatio = snap.dwellDurationMs > 0 ? snap.dwellRemainingMs / snap.dwellDurationMs : 1;
+    sfx.setBgmIntensity({ urgent: dwellRatio < 0.35 });
     app.activeView.render(snap);
     if (snap.currentStudent && snap.currentIndex !== app.lastGateStudentIndex) {
       app.lastGateStudentIndex = snap.currentIndex;
       playStudentClueSfx(snap.currentStudent);
     }
     if (snap.finished) {
-      completeCurrentPhase(app.activeEngine.getSummary());
+      completeLevel(app.activeEngine.getSummary());
       return;
     }
   } else if (app.screen === 'classroom' && app.activeEngine && app.activeView) {
     const { events } = app.activeEngine.tick(dtMs);
     for (const ev of events) {
-      if (ev.type === 'phone_missed') {
-        sfx.play('wrong');
-        app.activeView.showFeedback(`${ev.studentName} 把手机藏进抽屉了！`, 'bad');
+      if (ev.type === 'phone_missed' || ev.type === 'cheater_escaped') {
+        sfx.play('escape');
+        app.activeView.showFeedback(`${ev.studentName} ${ev.label} (-3分)`, 'bad');
       }
     }
     const snap = app.activeEngine.getSnapshot();
+    sfx.setBgmIntensity({
+      chaos: snap.chaosRatio,
+      urgent: snap.remainingMs <= 7000,
+      lookingBack: snap.isLookingBack,
+    });
     if (!snap.isLookingBack && !app.classProgressNotified) {
       const tutSnap = tutorial.getSnapshot();
       if (tutSnap.activeStep?.id === 'class_progress') {
         app.classProgressAccumMs += dtMs;
-        if (app.classProgressAccumMs >= 3200) {
+        if (app.classProgressAccumMs >= 2000) {
           app.classProgressNotified = true;
           tutorial.notifyGameplayAction('class_progress_tick');
         }
@@ -474,7 +573,7 @@ function stepSimulation(dtMs) {
     }
     app.activeView.render(snap);
     if (snap.finished) {
-      completeCurrentPhase(app.activeEngine.getSummary());
+      completeLevel(app.activeEngine.getSummary());
       return;
     }
   }
@@ -497,12 +596,16 @@ window.__SGK__ = {
   getState() {
     return {
       screen: app.screen,
-      dayNumber: app.dayConfig?.dayNumber ?? 1,
-      phaseIndex: app.phaseIndex,
-      phaseId: app.dayConfig?.phases?.[app.phaseIndex]?.id ?? null,
+      levelId: app.currentLevel?.id ?? null,
+      levelNumber: app.currentLevel?.levelNumber ?? 1,
+      dayNumber: app.currentLevel?.dayNumber ?? 1,
       engine: app.activeEngine?.getSnapshot?.() ?? null,
       tutorial: tutorial.getSnapshot(),
+      levelProgress: readLevelProgress(),
     };
+  },
+  startLevel(idOrNum) {
+    startLevel(idOrNum);
   },
   startDay(dayNumber) {
     startDay(dayNumber);
@@ -526,7 +629,36 @@ window.__SGK__ = {
     app.activeView?.render(app.activeEngine.getSnapshot());
     return ok;
   },
-  showSettlement({ dayNumber = 1, weekday = '周一', totalScore, allClassesCompleted = true, phaseResults = [] }) {
+  showLevelSettlement({
+    levelId = 'lv1_class_cn',
+    levelNumber = 1,
+    label = '第 1 关 · 语文课',
+    weekday = '周一',
+    type = 'classroom',
+    totalScore,
+    completedLesson = true,
+    summary = null,
+  }) {
+    const settlement = calculateLevelSettlement({
+      levelId,
+      levelNumber,
+      label,
+      weekday,
+      type,
+      summary,
+      overrideScore: totalScore,
+      overrideCompletedLesson: completedLesson,
+    });
+    showSettlementScreen(settlement);
+    return settlement;
+  },
+  showSettlement({
+    dayNumber = 1,
+    weekday = '周一',
+    totalScore,
+    allClassesCompleted = true,
+    phaseResults = [],
+  }) {
     const settlement = calculateDaySettlement({
       dayNumber,
       weekday,

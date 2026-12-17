@@ -31,46 +31,10 @@ async function playCurrentGatePerfectly(page, { searchFirstContraband = false } 
   }
 }
 
-async function playCurrentClassroomToCompletion(page, { catchPhoneDemo = false } = {}) {
-  if (catchPhoneDemo) {
-    // Put stu_1 into phone state, tap lookback, then catch within 0.5s window!
-    await page.evaluate(() => window.__SGK__.setClassStudentState('stu_1', 4));
-    await page.getByTestId('btn-lookback').tap();
-    const phoneBar = page.getByTestId('seat-stu_1').locator('[data-role="phone-bar"]');
-    await expect(phoneBar).toBeVisible();
-    await page.getByTestId('seat-stu_1').tap();
-    // Finish the 2s lookback cleanly
-    await page.evaluate(() => window.__SGK__.advanceTime(2100));
-  }
-
-  // Play the lesson actively: write blackboard, look back when multiple students misbehave, catch them!
-  for (let i = 0; i < 30; i++) {
-    const state = await page.evaluate(() => window.__SGK__.getState());
-    if (state.screen !== 'classroom') break;
-
-    const misbehaving = (state.engine?.students || []).filter((s) => s.stateIndex >= 2);
-    if (
-      misbehaving.length >= 2 &&
-      state.engine.lookbacksLeft > 0 &&
-      !state.engine.isLookingBack
-    ) {
-      await page.getByTestId('btn-lookback').tap();
-      const afterLb = await page.evaluate(() => window.__SGK__.getState());
-      const catchable = (afterLb.engine?.students || []).filter(
-        (s) => s.stateIndex > 0 && !s.feigningGood
-      );
-      for (const stu of catchable) {
-        await page.getByTestId(`seat-${stu.id}`).tap();
-      }
-      await page.evaluate(() => window.__SGK__.advanceTime(2100));
-    } else {
-      await page.evaluate(() => window.__SGK__.advanceTime(3000));
-    }
-  }
-}
-
-test.describe('《值日老师》原型 v1 E2E (390×844 竖屏触控)', () => {
-  test('1. 静态服务零外网请求、零 console error、390×844 无溢出', async ({ page }) => {
+test.describe('《值日老师》v2A E2E (390×844 竖屏触控)', () => {
+  test('1. 静态零外网请求、零报错、390×844 无溢出、首触解锁 AudioContext=running 且创建 oscillator、双音开关持久化', async ({
+    page,
+  }) => {
     const externalRequests = [];
     const consoleErrors = [];
     const pageErrors = [];
@@ -89,7 +53,10 @@ test.describe('《值日老师》原型 v1 E2E (390×844 竖屏触控)', () => {
     });
 
     await page.goto('/index.html');
+    await clearSgkStorage(page);
+    await page.reload();
     await expect(page.getByTestId('home-screen')).toBeVisible();
+    await expect(page.getByTestId('home-score-guide')).toContainText('60 分过关');
 
     const metrics = await page.evaluate(() => ({
       w: window.innerWidth,
@@ -100,19 +67,53 @@ test.describe('《值日老师》原型 v1 E2E (390×844 竖屏触控)', () => {
     expect(metrics.h).toBe(844);
     expect(metrics.overflowX).toBe(false);
 
-    // Mute toggle works and stores under sgk.*
-    const muteBtn = page.getByTestId('btn-mute');
-    await muteBtn.tap();
-    await expect(muteBtn).toHaveText('静音');
-    const mutedVal = await page.evaluate(() => localStorage.getItem('sgk.audio.muted'));
-    expect(mutedVal).toBe('1');
+    // Top bar shows clear "音乐 开" and "音效 开"
+    const sfxBtn = page.getByTestId('btn-mute');
+    const bgmBtn = page.getByTestId('btn-bgm-toggle');
+    await expect(sfxBtn).toHaveText('音效 开');
+    await expect(bgmBtn).toHaveText('音乐 开');
+
+    // First user click unlocks WebAudio synchronously & creates oscillators
+    await page.getByTestId('btn-start-game').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+
+    // Wait briefly so AudioContext resumes & BGM schedules notes
+    await page.waitForTimeout(220);
+    const audioDebug = await page.evaluate(() => ({
+      state: window.__sgkAudioDebug?.state,
+      unlocked: window.__sgkAudioDebug?.unlocked,
+      oscillatorsCreated: window.__sgkAudioDebug?.oscillatorsCreated,
+      bgmMode: window.__sgkAudioDebug?.bgmMode,
+      bgmNotesScheduled: window.__sgkAudioDebug?.bgmNotesScheduled,
+    }));
+    expect(audioDebug.state).toBe('running');
+    expect(audioDebug.unlocked).toBe(true);
+    expect(audioDebug.oscillatorsCreated).toBeGreaterThan(0);
+    expect(audioDebug.bgmMode).toBe('classroom');
+    expect(audioDebug.bgmNotesScheduled).toBeGreaterThan(0);
+
+    // Toggle SFX & BGM off and verify sgk.* persistence across reload
+    await sfxBtn.tap();
+    await expect(sfxBtn).toHaveText('音效 关');
+    await bgmBtn.tap();
+    await expect(bgmBtn).toHaveText('音乐 关');
+
+    const persisted = await page.evaluate(() => ({
+      sfx: localStorage.getItem('sgk.audio.muted'),
+      bgm: localStorage.getItem('sgk.audio.bgmMuted'),
+    }));
+    expect(persisted).toEqual({ sfx: '1', bgm: '1' });
+
+    await page.reload();
+    await expect(page.getByTestId('btn-mute')).toHaveText('音效 关');
+    await expect(page.getByTestId('btn-bgm-toggle')).toHaveText('音乐 关');
 
     expect(externalRequests).toEqual([]);
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
 
-  test('2. 教学完整流程：首局 3-5 气泡逐步推进、气泡期点击命中+让位回场、beat 可跳过、热区不变、reload 后 0 气泡', async ({
+  test('2. 课堂排第一 + 首局课堂完整非阻塞教学：逐步推进、气泡期点击命中+让位回场、热区 0px 偏移、beat 可跳过、reload 后 0 气泡', async ({
     page,
   }) => {
     const consoleErrors = [];
@@ -124,14 +125,15 @@ test.describe('《值日老师》原型 v1 E2E (390×844 竖屏触控)', () => {
     await clearSgkStorage(page);
     await page.reload();
 
-    // Start Day 1
+    // Level 1 is Classroom!
     await page.getByTestId('btn-start-game').tap();
-    await expect(page.getByTestId('gate-screen')).toBeVisible();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
 
     const bubble = page.getByTestId('tutorial-bubble');
     await expect(bubble).toBeVisible();
-    await expect(bubble).toHaveAttribute('data-step-id', 'gate_scarf');
+    await expect(bubble).toHaveAttribute('data-step-id', 'class_goal_score');
     await expect(bubble).toHaveAttribute('data-state', 'active');
+    await expect(page.getByTestId('tutorial-text')).toContainText('60分过关');
 
     // Verify tutorial layer does not eat pointer events
     const layerPointerEvents = await page
@@ -139,91 +141,60 @@ test.describe('《值日老师》原型 v1 E2E (390×844 竖屏触控)', () => {
       .evaluate((el) => getComputedStyle(el).pointerEvents);
     expect(layerPointerEvents).toBe('none');
 
-    // Record button geometry while tutorial is active
-    const blockBoxWithTutorial = await page.getByTestId('btn-block').boundingBox();
-    expect(blockBoxWithTutorial).not.toBeNull();
+    // Record btn-lookback geometry while tutorial is active
+    const lookbackBoxWithTutorial = await page.getByTestId('btn-lookback').boundingBox();
+    expect(lookbackBoxWithTutorial).not.toBeNull();
 
     // Tap gameplay button WHILE bubble is displayed -> hit registers immediately & bubble yields!
-    const evalFirst = await page.evaluate(() => window.__SGK__.evaluateCurrentGateStudent());
-    await page.getByTestId(evalFirst.shouldBlock ? 'btn-block' : 'btn-pass').tap();
-
-    const afterTapState = await page.evaluate(() => window.__SGK__.getState());
-    expect(afterTapState.engine.currentIndex).toBe(1);
-    expect(afterTapState.engine.correctCount).toBe(1);
+    await page.getByTestId('btn-lookback').tap();
+    const afterTap = await page.evaluate(() => window.__SGK__.getState());
+    expect(afterTap.engine.isLookingBack).toBe(true);
+    expect(afterTap.engine.lookbacksLeft).toBe(3);
     await expect(bubble).toHaveAttribute('data-state', 'yielding');
 
     // After 2.3s bubble returns ("让位与回场")
     await page.evaluate(() => window.__SGK__.advanceTime(2300));
     await expect(bubble).toHaveAttribute('data-state', 'active');
 
-    // Second gameplay tap completes teaching point -> triggers teaching beat!
-    const evalSecond = await page.evaluate(() => window.__SGK__.evaluateCurrentGateStudent());
-    await page.getByTestId(evalSecond.shouldBlock ? 'btn-block' : 'btn-pass').tap();
+    // Advance sequentially through all 6 classroom tutorial steps
+    const expectedIds = [
+      'class_goal_score',
+      'class_lookback_timing',
+      'class_progress',
+      'class_escalation',
+      'class_timed_catch',
+      'class_phone_window',
+    ];
+    for (const stepId of expectedIds) {
+      await expect(bubble).toHaveAttribute('data-step-id', stepId);
+      await page.getByTestId('tutorial-next').tap();
+    }
 
+    // Final classroom step triggers teaching beat -> skippable
     const beat = page.getByTestId('tutorial-beat');
     await expect(beat).toBeVisible();
-    // Skip beat immediately
     await page.getByTestId('tutorial-beat-skip').tap();
     await expect(beat).toBeHidden();
+    await expect(bubble).toBeHidden();
 
-    // Verify button geometry is 100% unchanged after tutorial disappears
-    const blockBoxWithoutTutorial = await page.getByTestId('btn-block').boundingBox();
-    expect(blockBoxWithoutTutorial).toEqual(blockBoxWithTutorial);
+    // Wait briefly for any active transform transition to settle, verify 0px hotzone shift
+    await page.waitForTimeout(140);
+    const lookbackBoxWithoutTutorial = await page.getByTestId('btn-lookback').boundingBox();
+    expect(lookbackBoxWithoutTutorial).toEqual(lookbackBoxWithTutorial);
 
-    // Finish D1 Morning Gate -> enter D1 Class 1 (first classroom: 3 bubbles)
-    await playCurrentGatePerfectly(page);
-    await expect(page.getByTestId('phase-transition')).toBeVisible();
-    await page.getByTestId('btn-continue-phase').tap();
-    await expect(page.getByTestId('classroom-screen')).toBeVisible();
-
-    // Bubble #2: class_lookback
-    await expect(bubble).toBeVisible();
-    await expect(bubble).toHaveAttribute('data-step-id', 'class_lookback');
-    await page.getByTestId('tutorial-next').tap();
-
-    // Bubble #3: class_progress
-    await expect(bubble).toBeVisible();
-    await expect(bubble).toHaveAttribute('data-step-id', 'class_progress');
-    await page.getByTestId('tutorial-next').tap();
-
-    // Bubble #4: class_phone
-    await expect(bubble).toBeVisible();
-    await expect(bubble).toHaveAttribute('data-step-id', 'class_phone');
-    await page.getByTestId('tutorial-next').tap();
-
-    // Completing classroom 3rd step triggers teaching beat -> skippable
-    await expect(beat).toBeVisible();
-    await page.getByTestId('tutorial-beat-skip').tap();
-    await expect(beat).toBeHidden();
-
-    // Complete Class 1 -> enter D1 Afternoon Gate -> Bubble #5: gate_hair
-    await playCurrentClassroomToCompletion(page);
-    await expect(page.getByTestId('phase-transition')).toBeVisible();
-    await page.getByTestId('btn-continue-phase').tap();
-    await expect(page.getByTestId('gate-screen')).toBeVisible();
-
-    await expect(bubble).toBeVisible();
-    await expect(bubble).toHaveAttribute('data-step-id', 'gate_hair');
-    await page.getByTestId('tutorial-next').tap();
-    await expect(beat).toBeVisible();
-
-    // Total bubbles shown in Day 1 must be 3-5 (exactly 5)
-    const tutStats = await page.evaluate(() => window.__SGK__.getState().tutorial);
-    expect(tutStats.bubblesShownCount).toBeGreaterThanOrEqual(3);
-    expect(tutStats.bubblesShownCount).toBeLessThanOrEqual(5);
-    expect(tutStats.firstRunDone).toBe(true);
-
-    // Reload -> restart Day 1 -> 0 bubbles!
+    // Reload -> restart Level 1 -> 0 bubbles!
     await page.reload();
-    await page.getByTestId('btn-start-game').tap();
-    await expect(page.getByTestId('gate-screen')).toBeVisible();
-    await expect(page.getByTestId('tutorial-bubble')).toBeHidden();
+    await page.getByTestId('start-level-1').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+    await expect(bubble).toBeHidden();
     const reloadTut = await page.evaluate(() => window.__SGK__.getState().tutorial);
     expect(reloadTut.bubblesShownCount).toBe(0);
     expect(consoleErrors).toEqual([]);
   });
 
-  test('3. 教学「跳过全部」生效且 reload 后 0 气泡（sgk.* 持久化）', async ({ page }) => {
+  test('3. 教学「跳过全部」生效且 reload 后课堂与校门均 0 气泡（sgk.* 持久化）', async ({
+    page,
+  }) => {
     await page.goto('/index.html');
     await clearSgkStorage(page);
     await page.reload();
@@ -238,19 +209,26 @@ test.describe('《值日老师》原型 v1 E2E (390×844 竖屏触控)', () => {
     const skippedFlag = await page.evaluate(() => localStorage.getItem('sgk.tutorial.skipped'));
     expect(skippedFlag).toBe('1');
 
-    // Reload -> Day 1 and Day 2 both show 0 bubbles
+    // Reload -> Level 1 (Classroom) & Level 3 (Gate) & Level 5 (Search Gate) show 0 bubbles
     await page.reload();
-    await page.getByTestId('start-day-1').tap();
+    await page.getByTestId('start-level-1').tap();
+    await expect(page.getByTestId('classroom-screen')).toBeVisible();
+    await expect(bubble).toBeHidden();
+
+    await page.reload();
+    await page.getByTestId('start-level-3').tap();
     await expect(page.getByTestId('gate-screen')).toBeVisible();
     await expect(bubble).toBeHidden();
 
     await page.reload();
-    await page.getByTestId('start-day-2').tap();
+    await page.getByTestId('start-level-5').tap();
     await expect(page.getByTestId('gate-screen')).toBeVisible();
     await expect(bubble).toBeHidden();
   });
 
-  test('4. 两玩法 Day 1 + Day 2 完整通关（含搜包、今日校规、0.5s 抓手机）', async ({ page }) => {
+  test('4. 课堂核心双难点（窗口内点中=抓到 / 超时=藏桌脱逃）+ 四次回头耗尽仍可冲刺板书 + 每节课独立过关结算', async ({
+    page,
+  }) => {
     await page.goto('/index.html');
     await clearSgkStorage(page);
     await page.evaluate(() => {
@@ -258,65 +236,132 @@ test.describe('《值日老师》原型 v1 E2E (390×844 竖屏触控)', () => {
     });
     await page.reload();
 
-    // --- Day 1 ---
-    await page.getByTestId('start-day-1').tap();
-    await expect(page.getByTestId('gate-screen')).toBeVisible();
-    await playCurrentGatePerfectly(page);
-
-    await page.getByTestId('btn-continue-phase').tap();
+    await page.getByTestId('start-level-1').tap();
     await expect(page.getByTestId('classroom-screen')).toBeVisible();
-    await playCurrentClassroomToCompletion(page, { catchPhoneDemo: true });
 
-    await page.getByTestId('btn-continue-phase').tap();
-    await expect(page.getByTestId('gate-screen')).toBeVisible();
-    await playCurrentGatePerfectly(page);
+    // Put stu_1 on phone (0.5s window), stu_2 on novel (1.1s window), stu_3 on novel (will let escape!)
+    await page.evaluate(() => {
+      window.__SGK__.setClassStudentState('stu_1', 4);
+      window.__SGK__.setClassStudentState('stu_2', 3);
+      window.__SGK__.setClassStudentState('stu_3', 3);
+    });
 
-    await page.getByTestId('btn-continue-phase').tap();
-    await expect(page.getByTestId('classroom-screen')).toBeVisible();
-    await playCurrentClassroomToCompletion(page);
+    // Difficulty #1: Turn around
+    await page.getByTestId('btn-lookback').tap();
 
-    // Day 1 Settlement -> Passed!
+    // Difficulty #2: Catch countdown bars visible on cheating seats
+    await expect(page.getByTestId('seat-stu_1').locator('[data-role="phone-bar"]')).toBeVisible();
+    await expect(page.getByTestId('seat-stu_2').locator('[data-role="phone-bar"]')).toBeVisible();
+    await expect(page.getByTestId('seat-stu_3').locator('[data-role="phone-bar"]')).toBeVisible();
+
+    // Tap stu_1 & stu_2 WITHIN window -> both caught!
+    await page.getByTestId('seat-stu_1').tap();
+    await page.getByTestId('seat-stu_2').tap();
+
+    const afterCatch = await page.evaluate(() => window.__SGK__.getState().engine);
+    expect(afterCatch.catchesTotal).toBe(2);
+    expect(afterCatch.phoneCatches).toBe(1);
+
+    // Let stu_3's catch window expire (1250ms) -> cheater hides in desk & escapes!
+    await page.evaluate(() => window.__SGK__.advanceTime(1250));
+    await expect(page.getByTestId('seat-stu_3')).toHaveAttribute('data-escaped', 'true');
+
+    // Tapping escaped stu_3 cannot catch them
+    await page.getByTestId('seat-stu_3').tap();
+    const afterEscapeTap = await page.evaluate(() => window.__SGK__.getState().engine);
+    expect(afterEscapeTap.catchesTotal).toBe(2);
+    expect(afterEscapeTap.escapesTotal).toBeGreaterThanOrEqual(1);
+
+    // Finish lookback #1, then exhaust remaining 3 lookbacks to verify zero dead time!
+    await page.evaluate(() => window.__SGK__.advanceTime(900));
+    for (let i = 0; i < 3; i++) {
+      const s = await page.evaluate(() => window.__SGK__.getState());
+      if (s.screen !== 'classroom') break;
+      await page.getByTestId('btn-lookback').tap(); // lookback
+      await page.getByTestId('btn-lookback').tap(); // early turn-back
+    }
+
+    // With 0 lookbacks left, button stays interactive in rush-write mode!
+    const rushBtn = page.getByTestId('btn-lookback');
+    await expect(rushBtn).toBeEnabled();
+    await expect(rushBtn).toHaveAttribute('data-mode', 'rush-write');
+
+    const beforeRush = await page.evaluate(() => window.__SGK__.getState().engine.progress);
+    await rushBtn.tap();
+    const afterRush = await page.evaluate(() => window.__SGK__.getState().engine.progress);
+    expect(afterRush).toBeGreaterThan(beforeRush);
+
+    // Sprint chalk & finish blackboard progress to reach Level 1 independent settlement
+    for (let i = 0; i < 20; i++) {
+      const s = await page.evaluate(() => window.__SGK__.getState());
+      if (s.screen !== 'classroom') break;
+      await rushBtn.tap();
+      await page.evaluate(() => window.__SGK__.advanceTime(700));
+    }
+
     const settlement = page.getByTestId('settlement-screen');
     await expect(settlement).toBeVisible();
+    await expect(settlement).toHaveAttribute('data-level-id', 'lv1_class_cn');
     await expect(settlement).toHaveAttribute('data-passed', 'true');
-    const d1Score = Number(await settlement.getAttribute('data-score'));
-    expect(d1Score).toBeGreaterThanOrEqual(60);
-
-    // --- Day 2 (Wednesday: hair rule, exempt scarf, bag search unlocked!) ---
-    await page.getByTestId('btn-next-day').tap();
-    await expect(page.getByTestId('gate-screen')).toBeVisible();
-    await expect(page.getByTestId('gate-rule-title')).toContainText('头发过肩');
-    await expect(page.getByTestId('search-count-label')).toContainText('4/4');
-
-    await playCurrentGatePerfectly(page, { searchFirstContraband: true });
-
-    // Class 1
-    await page.getByTestId('btn-continue-phase').tap();
-    await expect(page.getByTestId('classroom-screen')).toBeVisible();
-    await playCurrentClassroomToCompletion(page, { catchPhoneDemo: true });
-
-    // Class 2
-    await page.getByTestId('btn-continue-phase').tap();
-    await expect(page.getByTestId('classroom-screen')).toBeVisible();
-    await playCurrentClassroomToCompletion(page);
-
-    // Day 2 Settlement -> Passed!
-    await expect(settlement).toBeVisible();
-    await expect(settlement).toHaveAttribute('data-passed', 'true');
-    const d2Score = Number(await settlement.getAttribute('data-score'));
-    expect(d2Score).toBeGreaterThanOrEqual(60);
+    const lv1Score = Number(await settlement.getAttribute('data-score'));
+    expect(lv1Score).toBeGreaterThanOrEqual(60);
+    await expect(page.getByTestId('settlement-result')).toHaveText('过关');
   });
 
-  test('5. 过关线可复现：60 分过关 (★) vs 59 分不过关 (0★)', async ({ page }) => {
+  test('5. 校门提示明确（逐项清单 + 违规标签 + 环形倒计时 + 按钮结果预览）且周三搜包+免查校规独立过关', async ({
+    page,
+  }) => {
     await page.goto('/index.html');
-
-    // Construct 60 -> Pass (1 star)
+    await clearSgkStorage(page);
     await page.evaluate(() => {
-      window.__SGK__.showSettlement({
-        dayNumber: 1,
-        weekday: '周一',
+      localStorage.setItem('sgk.tutorial.skipped', '1');
+    });
+    await page.reload();
+
+    // Level 3: Monday Gate
+    await page.getByTestId('start-level-3').tap();
+    await expect(page.getByTestId('gate-screen')).toBeVisible();
+
+    // First Monday student has no_scarf -> checklist & callout & countdown ring & button previews must be crystal clear
+    await expect(page.getByTestId('gate-checklist')).toContainText('没戴红领巾');
+    await expect(page.getByTestId('gate-callouts')).toContainText('没戴红领巾');
+    await expect(page.getByTestId('gate-dwell-ring')).toBeVisible();
+    await expect(page.getByTestId('btn-block')).toContainText('拦下 = 违规');
+    await expect(page.getByTestId('btn-pass')).toContainText('放行 = 无问题');
+
+    await playCurrentGatePerfectly(page);
+    const settlement = page.getByTestId('settlement-screen');
+    await expect(settlement).toBeVisible();
+    await expect(settlement).toHaveAttribute('data-level-id', 'lv3_gate_mon');
+    await expect(settlement).toHaveAttribute('data-passed', 'true');
+
+    // Return home -> Start Level 5 (Wednesday Search Gate)
+    await page.getByTestId('btn-go-home').tap();
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+    await page.getByTestId('start-level-5').tap();
+    await expect(page.getByTestId('gate-screen')).toBeVisible();
+    await expect(page.getByTestId('gate-rule-title')).toContainText('头发过肩');
+    await expect(page.getByTestId('search-main-label')).toContainText('4/4');
+    await expect(page.getByTestId('search-count-label')).toContainText('搜空扣 8 分');
+
+    await playCurrentGatePerfectly(page, { searchFirstContraband: true });
+    await expect(settlement).toBeVisible();
+    await expect(settlement).toHaveAttribute('data-level-id', 'lv5_gate_wed');
+    await expect(settlement).toHaveAttribute('data-passed', 'true');
+  });
+
+  test('6. 过关线可复现：60 分过关 (★☆☆) vs 59 分未过关 (☆☆☆)', async ({ page }) => {
+    await page.goto('/index.html');
+    await expect(page.getByTestId('home-screen')).toBeVisible();
+
+    await page.evaluate(() => {
+      window.__SGK__.showLevelSettlement({
+        levelId: 'lv1_class_cn',
+        levelNumber: 1,
+        label: '第 1 关 · 语文课',
+        type: 'classroom',
         totalScore: 60,
-        allClassesCompleted: true,
+        completedLesson: true,
       });
     });
 
@@ -328,13 +373,14 @@ test.describe('《值日老师》原型 v1 E2E (390×844 竖屏触控)', () => {
     await expect(page.getByTestId('settlement-result')).toHaveText('过关');
     await expect(page.getByTestId('settlement-stars')).toHaveText('★☆☆');
 
-    // Construct 59 -> Fail (0 stars)
     await page.evaluate(() => {
-      window.__SGK__.showSettlement({
-        dayNumber: 1,
-        weekday: '周一',
+      window.__SGK__.showLevelSettlement({
+        levelId: 'lv1_class_cn',
+        levelNumber: 1,
+        label: '第 1 关 · 语文课',
+        type: 'classroom',
         totalScore: 59,
-        allClassesCompleted: true,
+        completedLesson: true,
       });
     });
 

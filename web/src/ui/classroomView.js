@@ -1,26 +1,33 @@
 import { CLASS_STATE_LABELS, DISCIPLINE_ACTIONS } from '../core/constants.js';
 import { renderSeatStudentSvg } from './svgArt.js';
 
-export function createClassroomView(container, { onLookBack, onCatchStudent }) {
+export function createClassroomView(
+  container,
+  { onLookBack, onTurnBackEarly, onRushWrite, onCatchStudent, onBlindWarn }
+) {
   container.innerHTML = `
     <div class="class-screen" data-testid="classroom-screen">
       <!-- Blackboard & Teaching Progress -->
       <div class="classroom-board" data-tutorial-target="class-progress">
         <div class="board-top">
           <span class="board-label" data-testid="class-label">语文课 · 板书进度</span>
-          <span class="board-timer" data-testid="class-timer">60s</span>
+          <span class="board-timer" data-testid="class-timer">20s</span>
         </div>
         <div class="progress-track">
           <div class="progress-fill" data-testid="class-progress-fill" style="width: 0%"></div>
         </div>
         <div class="board-meta">
-          <span data-testid="class-progress-text">0%</span>
-          <span data-testid="class-status-pill" class="class-status-pill">正在写板书…</span>
-          <span data-testid="class-score">0/30 分</span>
+          <span data-testid="class-progress-text">板书 0%</span>
+          <span data-testid="class-status-pill" class="class-status-pill">背身写板书</span>
+          <span
+            class="class-score-pill"
+            data-tutorial-target="class-score-hud"
+            data-testid="class-score"
+          >0/100分 (过关60)</span>
         </div>
       </div>
 
-      <!-- Discipline mode selector (quick 1-tap style during lookback) -->
+      <!-- Discipline mode selector + Combo strip -->
       <div class="discipline-bar" data-testid="discipline-bar">
         <span class="discipline-title">抓到处理：</span>
         ${Object.values(DISCIPLINE_ACTIONS)
@@ -34,6 +41,7 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
           >${a.label}</button>`
           )
           .join('')}
+        <span class="class-combo-badge" data-testid="class-combo" hidden>连击×2</span>
       </div>
 
       <!-- 6 Student Desks (3×2 mobile-friendly grid) -->
@@ -41,7 +49,7 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
 
       <div class="feedback-toast class-feedback" data-testid="class-feedback" hidden></div>
 
-      <!-- Bottom Look-Back Control -->
+      <!-- Bottom Look-Back / Turn-Back / Rush-Write Control (fixed geometry) -->
       <div class="class-controls">
         <button
           type="button"
@@ -49,8 +57,8 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
           data-tutorial-target="class-lookback"
           data-testid="btn-lookback"
         >
-          <span class="btn-main" data-testid="lookback-main-text">回头巡查</span>
-          <span class="btn-sub" data-testid="lookback-sub-text">剩余 4/4 次 · 耗时 2 秒</span>
+          <span class="btn-main" data-testid="lookback-main-text">回头抓现行</span>
+          <span class="btn-sub" data-testid="lookback-sub-text">剩余 4/4 次 · 耗时 2 秒暂停板书</span>
         </button>
       </div>
     </div>
@@ -62,6 +70,7 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
   const progressTextEl = container.querySelector('[data-testid="class-progress-text"]');
   const statusPillEl = container.querySelector('[data-testid="class-status-pill"]');
   const scoreEl = container.querySelector('[data-testid="class-score"]');
+  const comboEl = container.querySelector('[data-testid="class-combo"]');
   const seatsGridEl = container.querySelector('[data-testid="class-seats"]');
   const feedbackEl = container.querySelector('[data-testid="class-feedback"]');
   const lookbackBtn = container.querySelector('[data-testid="btn-lookback"]');
@@ -73,6 +82,7 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
   let feedbackTimer = null;
   let seatButtonsInitialized = false;
   let lastSeatVisualKey = [];
+  let latestSnapshot = null;
 
   discBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -81,7 +91,16 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
     });
   });
 
-  lookbackBtn.addEventListener('click', () => onLookBack());
+  lookbackBtn.addEventListener('click', () => {
+    if (!latestSnapshot || latestSnapshot.finished) return;
+    if (latestSnapshot.isLookingBack) {
+      onTurnBackEarly?.();
+    } else if (latestSnapshot.lookbacksLeft > 0) {
+      onLookBack?.();
+    } else {
+      onRushWrite?.();
+    }
+  });
 
   function showFeedback(text, tone = 'neutral') {
     feedbackEl.textContent = text;
@@ -90,7 +109,7 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
     if (feedbackTimer) clearTimeout(feedbackTimer);
     feedbackTimer = setTimeout(() => {
       feedbackEl.hidden = true;
-    }, 1250);
+    }, 1300);
   }
 
   function ensureSeatDom(students) {
@@ -111,9 +130,9 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
         </div>
         <div class="seat-art" data-role="art"></div>
         <div class="seat-state-tag" data-role="state">认真听讲</div>
-        <div class="phone-window-bar" data-role="phone-bar" hidden>
-          <div class="phone-window-fill" data-role="phone-fill"></div>
-          <span class="phone-window-label">0.5s 抓包!</span>
+        <div class="phone-window-bar catch-window-bar" data-role="phone-bar" hidden>
+          <div class="phone-window-fill catch-window-fill" data-role="phone-fill"></div>
+          <span class="phone-window-label catch-window-label" data-role="phone-label">0.5s 抓包!</span>
         </div>
       </button>
     `
@@ -122,35 +141,72 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
 
     seatsGridEl.querySelectorAll('.seat-card').forEach((btn) => {
       btn.addEventListener('click', () => {
-        onCatchStudent(btn.dataset.studentId, selectedAction);
+        if (!latestSnapshot || latestSnapshot.finished) return;
+        const sid = btn.dataset.studentId;
+        if (!latestSnapshot.isLookingBack && latestSnapshot.lookbacksLeft === 0) {
+          onBlindWarn?.(sid);
+        } else {
+          onCatchStudent?.(sid, selectedAction);
+        }
       });
     });
   }
 
   function render(snapshot) {
+    latestSnapshot = snapshot;
     ensureSeatDom(snapshot.students);
 
     labelEl.textContent = snapshot.label;
-    timerEl.textContent = `${Math.ceil(snapshot.remainingMs / 1000)}s`;
+    const secLeft = Math.ceil(snapshot.remainingMs / 1000);
+    timerEl.textContent = `${secLeft}s`;
+    timerEl.classList.toggle('is-urgent-timer', secLeft <= 6);
+
     const pct = Math.min(100, Math.max(0, snapshot.progress));
     progressFillEl.style.width = `${pct.toFixed(1)}%`;
-    progressTextEl.textContent = `${Math.floor(pct)}%`;
-    scoreEl.textContent = `${snapshot.score}/${snapshot.maxScore} 分`;
+    progressTextEl.textContent = `板书 ${Math.floor(pct)}%`;
+    scoreEl.textContent = `${snapshot.score}/${snapshot.maxScore}分 (过关${snapshot.passLine})`;
+    scoreEl.classList.toggle('is-passing', snapshot.score >= snapshot.passLine);
+
+    if (snapshot.catchCombo >= 2) {
+      comboEl.hidden = false;
+      comboEl.textContent = `连击×${snapshot.catchCombo}`;
+    } else {
+      comboEl.hidden = true;
+    }
 
     if (snapshot.isLookingBack) {
-      statusPillEl.textContent = `回头巡查中 (${(snapshot.lookbackRemainingMs / 1000).toFixed(1)}s) · 板书暂停`;
+      const lbSec = (snapshot.lookbackRemainingMs / 1000).toFixed(1);
+      statusPillEl.textContent = `巡查中 ${lbSec}s · 快点作弊生!`;
       statusPillEl.classList.add('is-paused');
-      lookbackBtn.disabled = true;
+      statusPillEl.classList.remove('is-rush');
+      lookbackBtn.disabled = snapshot.finished;
       lookbackBtn.classList.add('is-active-lookback');
-      lookbackMainEl.textContent = `巡查中 ${(snapshot.lookbackRemainingMs / 1000).toFixed(1)}s`;
-      lookbackSubEl.textContent = '点击违规同学抓现行！';
+      lookbackBtn.classList.remove('is-rush-write');
+      lookbackBtn.dataset.mode = 'turn-back';
+      lookbackMainEl.textContent = `抓完点此转回写板书 (${lbSec}s)`;
+      lookbackSubEl.textContent = '上方作弊生正在藏桌，快点他们再转回！';
+    } else if (snapshot.lookbacksLeft > 0) {
+      statusPillEl.textContent = '背身写板书 · 进度推进';
+      statusPillEl.classList.remove('is-paused', 'is-rush');
+      lookbackBtn.disabled = snapshot.finished;
+      lookbackBtn.classList.remove('is-active-lookback', 'is-rush-write');
+      lookbackBtn.dataset.mode = 'lookback';
+      lookbackMainEl.textContent = `回头抓现行（剩 ${snapshot.lookbacksLeft}/${snapshot.maxLookbacks} 次）`;
+      lookbackSubEl.textContent = '耗时 2 秒暂停板书 · 听见桌下动静再回头';
     } else {
-      statusPillEl.textContent = '背对写板书 · 进度推进中';
+      statusPillEl.textContent = '回头已用完 · 冲刺板书/盲警';
       statusPillEl.classList.remove('is-paused');
-      lookbackBtn.disabled = snapshot.finished || snapshot.lookbacksLeft <= 0;
+      statusPillEl.classList.add('is-rush');
+      lookbackBtn.disabled = snapshot.finished;
       lookbackBtn.classList.remove('is-active-lookback');
-      lookbackMainEl.textContent = '回头巡查';
-      lookbackSubEl.textContent = `剩余 ${snapshot.lookbacksLeft}/${snapshot.maxLookbacks} 次 · 耗时 2 秒`;
+      lookbackBtn.classList.add('is-rush-write');
+      lookbackBtn.dataset.mode = 'rush-write';
+      lookbackMainEl.textContent = '奋力写板书（连点冲刺进度！）';
+      const cdText =
+        snapshot.blindWarnCooldownMs > 0
+          ? `盲警冷却 ${(snapshot.blindWarnCooldownMs / 1000).toFixed(1)}s`
+          : '也可点有动静座位「背身盲警」';
+      lookbackSubEl.textContent = `每次+2.4%进度 · ${cdText}`;
     }
 
     snapshot.students.forEach((student, idx) => {
@@ -161,16 +217,31 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
       const isCatchable =
         snapshot.isLookingBack &&
         !student.feigningGood &&
-        student.stateIndex > 0 &&
-        (student.stateIndex < 4 || student.phoneWindowActive);
+        !student.escapedThisLookback &&
+        student.catchWindowActive &&
+        student.stateIndex > 0;
+      const isHidingSoon =
+        isCatchable &&
+        student.catchWindowTotalMs > 0 &&
+        student.catchWindowRemainingMs / student.catchWindowTotalMs < 0.45;
+      const isBlindWarnable =
+        !snapshot.isLookingBack &&
+        snapshot.lookbacksLeft === 0 &&
+        snapshot.blindWarnCooldownMs <= 0 &&
+        student.stateIndex >= 2;
 
       card.classList.toggle('is-looking-back', snapshot.isLookingBack);
       card.classList.toggle('is-catchable', isCatchable);
+      card.classList.toggle('is-hiding', isHidingSoon);
+      card.classList.toggle('is-escaped', Boolean(student.escapedThisLookback));
       card.classList.toggle('is-phone-urgent', Boolean(student.phoneWindowActive));
       card.classList.toggle('is-behaved', student.behavedRemainingMs > 0);
+      card.classList.toggle('is-blind-warnable', isBlindWarnable);
       card.dataset.state = displayState;
+      card.dataset.catchable = isCatchable ? 'true' : 'false';
+      card.dataset.escaped = student.escapedThisLookback ? 'true' : 'false';
 
-      // Update badges
+      // Badges
       const badges = [];
       if (student.isRepeatOffender) {
         badges.push(`<span class="mini-badge badge-repeat">惯犯×${student.catchCount}</span>`);
@@ -186,7 +257,7 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
         badgeEl.innerHTML = badgeHtml;
       }
 
-      // Update SVG only when visual key changes
+      // Update SVG only when visual key changes (svgArt.js untouched!)
       const visKey = `${snapshot.isLookingBack}_${student.state}_${student.feigningGood}`;
       if (lastSeatVisualKey[idx] !== visKey) {
         lastSeatVisualKey[idx] = visKey;
@@ -201,29 +272,54 @@ export function createClassroomView(container, { onLookBack, onCatchStudent }) {
       if (student.behavedRemainingMs > 0) {
         stateEl.textContent = `老实中 ${Math.ceil(student.behavedRemainingMs / 1000)}s`;
       } else if (!snapshot.isLookingBack) {
+        if (student.state === 'phone') {
+          stateEl.textContent =
+            snapshot.lookbacksLeft === 0 ? '桌下蓝光！点我盲警' : '桌下蓝光闪烁…';
+        } else if (student.state === 'novel') {
+          stateEl.textContent =
+            snapshot.lookbacksLeft === 0 ? '翻书声！点我盲警' : '桌下翻书窸窣…';
+        } else if (student.state === 'sleeping') {
+          stateEl.textContent =
+            snapshot.lookbacksLeft === 0 ? '鼾声！点我盲警' : '头歪下去了…';
+        } else if (student.state === 'distracted') {
+          stateEl.textContent = '左右张望…';
+        } else {
+          stateEl.textContent = '背影正常';
+        }
+      } else if (student.phoneHidden) {
+        stateEl.textContent = '手机藏抽屉了!';
+      } else if (student.escapedThisLookback) {
         stateEl.textContent =
-          student.state === 'phone'
-            ? '桌下微光…'
-            : student.stateIndex >= 2
-            ? '似乎有动静…'
-            : '背影正常';
+          student.escapeReason === 'hid_in_desk' ? '藏进抽屉!抓不到' : '装认真了!抓不到';
       } else if (student.feigningGood) {
         stateEl.textContent = '装作认真';
-      } else if (student.phoneHidden) {
-        stateEl.textContent = '收进抽屉了!';
       } else {
         stateEl.textContent = CLASS_STATE_LABELS[displayState] || displayState;
       }
 
-      // 0.5s phone window bar
-      const phoneBar = card.querySelector('[data-role="phone-bar"]');
-      const phoneFill = card.querySelector('[data-role="phone-fill"]');
-      if (student.phoneWindowActive) {
-        phoneBar.hidden = false;
-        const wPct = Math.max(0, Math.min(100, (student.phoneWindowRemainingMs / 500) * 100));
-        phoneFill.style.width = `${wPct.toFixed(1)}%`;
+      // Timed Catch Window Countdown Bar (Difficulty #2: ALL cheating states!)
+      const barEl = card.querySelector('[data-role="phone-bar"]');
+      const fillEl = card.querySelector('[data-role="phone-fill"]');
+      const labelBarEl = card.querySelector('[data-role="phone-label"]');
+      if (student.catchWindowActive && student.catchWindowTotalMs > 0) {
+        barEl.hidden = false;
+        const wPct = Math.max(
+          0,
+          Math.min(100, (student.catchWindowRemainingMs / student.catchWindowTotalMs) * 100)
+        );
+        fillEl.style.width = `${wPct.toFixed(1)}%`;
+        barEl.classList.toggle('is-phone-bar', Boolean(student.phoneWindowActive));
+        barEl.classList.toggle('is-closing-fast', wPct < 40);
+        const remSec = (student.catchWindowRemainingMs / 1000).toFixed(1);
+        if (student.phoneWindowActive) {
+          labelBarEl.textContent = `0.5s 抓手机! (${remSec}s)`;
+        } else if (student.state === 'novel') {
+          labelBarEl.textContent = `快点! 要藏桌兜 ${remSec}s`;
+        } else {
+          labelBarEl.textContent = `快点! 要装乖 ${remSec}s`;
+        }
       } else {
-        phoneBar.hidden = true;
+        barEl.hidden = true;
       }
     });
   }

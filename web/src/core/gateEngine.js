@@ -1,6 +1,7 @@
 import {
   CONTRABAND_INFO,
   GATE_BASE_DWELL_MS,
+  GATE_BASE_SCORE,
   GATE_MAX_SEARCHES,
   GATE_SCORE_CORRECT,
   GATE_SCORE_MISSED_VIOLATION,
@@ -9,10 +10,14 @@ import {
   GATE_SCORE_WRONG_BLOCK,
   GATE_SEARCH_EXTRA_DWELL_MS,
   GATE_SHIFT_DURATION_MS,
+  MAX_SCORE,
+  PASS_SCORE,
+  VISIBLE_RULE_CHECK_LABELS,
+  VISIBLE_VIOLATION_LABELS,
 } from './constants.js';
 import { STUDENT_ROSTER } from './days.js';
 import { createRng } from './rng.js';
-import { clamp } from './scoring.js';
+import { clamp, getStarsForScore } from './scoring.js';
 
 export function getComboMultiplier(combo) {
   if (combo >= 6) return 1.5;
@@ -42,10 +47,80 @@ export function evaluateStudentAgainstRule(student, rule) {
   };
 }
 
+/**
+ * Builds the player-facing per-student rule checklist (今日校规逐项清单)
+ * so the player can read every check item's status at a glance:
+ * - active visible rules -> 'violation' (异常) or 'ok' (正常)
+ * - exempt rules ("昨日不查") -> 'exempt' (今日免查)
+ * - bag search (when allowed) -> 'violation' (已查·搜出违禁品), 'ok' (已查·清白),
+ *   'suspicious' (未查·发现线索), or 'unchecked' (未查)
+ */
+export function buildGateChecklist(student, rule, allowSearch = true) {
+  if (!student || !rule) return [];
+  const traits = new Set(student.visibleTraits || []);
+  const items = [];
+
+  for (const key of rule.activeVisible || []) {
+    const violated = traits.has(key);
+    items.push({
+      key,
+      label: VISIBLE_RULE_CHECK_LABELS[key] || key,
+      status: violated ? 'violation' : 'ok',
+      statusText: violated ? VISIBLE_VIOLATION_LABELS[key] || '异常' : '正常',
+    });
+  }
+
+  for (const key of rule.exemptVisible || []) {
+    const present = traits.has(key);
+    items.push({
+      key,
+      label: VISIBLE_RULE_CHECK_LABELS[key] || key,
+      status: 'exempt',
+      statusText: present ? '今日免查(放行)' : '今日免查',
+    });
+  }
+
+  if (allowSearch) {
+    if (student.contrabandRevealed && student.contraband) {
+      const info = CONTRABAND_INFO[student.contraband];
+      items.push({
+        key: 'bag_search',
+        label: '书包暗查',
+        status: 'violation',
+        statusText: `搜出${info?.label || '违禁品'}`,
+      });
+    } else if (student.searched) {
+      items.push({
+        key: 'bag_search',
+        label: '书包暗查',
+        status: 'ok',
+        statusText: '已查·清白',
+      });
+    } else if (student.contraband && !student.disguised) {
+      const info = CONTRABAND_INFO[student.contraband];
+      items.push({
+        key: 'bag_search',
+        label: '书包暗查',
+        status: 'suspicious',
+        statusText: `未查·${info?.icon || '⚠'}有线索`,
+      });
+    } else {
+      items.push({
+        key: 'bag_search',
+        label: '书包暗查',
+        status: 'unchecked',
+        statusText: '未查',
+      });
+    }
+  }
+
+  return items;
+}
+
 const CONTRABAND_TYPES = Object.keys(CONTRABAND_INFO);
 
 export function generateGateQueue(config, rng) {
-  const count = config.studentCount ?? 5;
+  const count = config.studentCount ?? 6;
   const contrabandCount = Math.min(config.contrabandCount ?? 0, count);
   const disguiseCount = Math.min(config.disguiseCount ?? 0, contrabandCount);
   const rule = config.rule;
@@ -69,7 +144,7 @@ export function generateGateQueue(config, rng) {
     });
   }
 
-  // Place hidden contraband students (clean on the surface so clues & search matter!)
+  // Place hidden contraband students (clean on surface so clues & search matter!)
   const contrabandIndices = [];
   if (contrabandCount > 0) {
     const candidateIndices = rng.shuffle(
@@ -78,7 +153,8 @@ export function generateGateQueue(config, rng) {
     for (let i = 0; i < contrabandCount && i < candidateIndices.length; i++) {
       const idx = candidateIndices[i];
       contrabandIndices.push(idx);
-      students[idx].contraband = CONTRABAND_TYPES[(i + (config.seed || 0)) % CONTRABAND_TYPES.length];
+      students[idx].contraband =
+        CONTRABAND_TYPES[(i + (config.seed || 0)) % CONTRABAND_TYPES.length];
       students[idx].disguised = i < disguiseCount;
     }
   }
@@ -96,24 +172,24 @@ export function generateGateQueue(config, rng) {
     exemptIndices.add(decoyIdx);
   }
 
-  // Assign visible violations to roughly half of remaining non-contraband students
   const activeVisiblePool = rule?.activeVisible || ['no_scarf'];
   const eligibleForVisible = nonContrabandIndices.filter(
     (idx) => !exemptIndices.has(idx)
   );
 
-  // Make first student in Day 1 morning always have a clear violation (no_scarf) for crisp onboarding
-  if (config.id === 'd1_gate_am' && eligibleForVisible.includes(0)) {
+  // First student in Monday gate always has a clear visible violation for crisp onboarding
+  if ((config.id === 'lv3_gate_mon' || config.id === 'd1_gate_am') && eligibleForVisible.includes(0)) {
     students[0].visibleTraits.push('no_scarf');
   }
 
-  let visibleAssigned = students.filter((s) => s.visibleTraits.length > 0 && !exemptIndices.has(s.queueIndex)).length;
+  let visibleAssigned = students.filter(
+    (s) => s.visibleTraits.length > 0 && !exemptIndices.has(s.queueIndex)
+  ).length;
   const targetVisible = Math.max(2, Math.ceil(eligibleForVisible.length * 0.55));
 
   for (const idx of eligibleForVisible) {
     if (students[idx].visibleTraits.length > 0) continue;
     if (visibleAssigned >= targetVisible) break;
-    // Spread violations across the queue nicely
     if (idx % 2 === 0 || visibleAssigned < 2) {
       const trait = activeVisiblePool[visibleAssigned % activeVisiblePool.length];
       students[idx].visibleTraits.push(trait);
@@ -121,8 +197,7 @@ export function generateGateQueue(config, rng) {
     }
   }
 
-  // For D1 afternoon specifically ensure at least 2 long_hair students appear
-  if (config.id === 'd1_gate_pm') {
+  if (config.id === 'lv3_gate_mon' || config.id === 'd1_gate_pm') {
     const hairCount = students.filter((s) => s.visibleTraits.includes('long_hair')).length;
     if (hairCount < 2) {
       for (const s of students) {
@@ -139,8 +214,10 @@ export function generateGateQueue(config, rng) {
 
 export function createGateEngine(config = {}) {
   const rng = createRng(config.seed ?? 12345);
-  const maxScore = config.maxScore ?? 40;
-  const baseScore = config.baseScore ?? Math.round(maxScore * 0.5);
+  const maxScore = config.maxScore ?? MAX_SCORE;
+  const passScore = config.passScore ?? PASS_SCORE;
+  const baseScore =
+    config.baseScore !== undefined ? config.baseScore : Math.min(GATE_BASE_SCORE, Math.round(maxScore * 0.5));
   const durationMs = config.durationMs ?? GATE_SHIFT_DURATION_MS;
   const speedMultiplier = config.speedMultiplier ?? 1.0;
   const dwellDurationMs = Math.round(GATE_BASE_DWELL_MS / speedMultiplier);
@@ -177,6 +254,7 @@ export function createGateEngine(config = {}) {
     rule,
     allowSearch,
     maxScore,
+    passScore,
     score: baseScore,
     durationMs,
     remainingMs: durationMs,
@@ -247,11 +325,10 @@ export function createGateEngine(config = {}) {
       };
     }
 
-    // Empty bag penalty (搜空扣分，不可反悔)
     state.searchMissCount += 1;
     const deltaScore = GATE_SCORE_SEARCH_MISS;
     state.score = clamp(state.score + deltaScore, 0, state.maxScore);
-    state.dwellRemainingMs = Math.max(state.dwellRemainingMs, 1500);
+    state.dwellRemainingMs = Math.max(state.dwellRemainingMs, 2000);
     return {
       ok: true,
       hit: false,
@@ -290,13 +367,11 @@ export function createGateEngine(config = {}) {
     } else {
       state.combo = 0;
       if (decision === 'pass') {
-        // Missed a violation (漏放该拦的)
         deltaScore = GATE_SCORE_MISSED_VIOLATION;
         state.missedCount += 1;
         if (isTimeout) state.timeoutMissCount += 1;
         outcome = isTimeout ? 'timeout_missed' : 'missed_violation';
       } else {
-        // Wrongly blocked an innocent student (错拦没问题的 — 扣分更重)
         deltaScore = GATE_SCORE_WRONG_BLOCK;
         state.wrongBlockCount += 1;
         outcome = 'wrong_block';
@@ -336,7 +411,6 @@ export function createGateEngine(config = {}) {
 
     state.dwellRemainingMs = Math.max(0, state.dwellRemainingMs - dtMs);
     if (state.dwellRemainingMs <= 0 && !state.finished) {
-      // Student walks in automatically when dwell expires -> evaluated as 'pass'
       const res = judge('pass', { isTimeout: true });
       events.push({ type: 'auto_pass', result: res });
     }
@@ -345,9 +419,14 @@ export function createGateEngine(config = {}) {
   }
 
   function getSnapshot() {
+    const currentStudent = getCurrentStudent();
     return {
       ...state,
-      currentStudent: getCurrentStudent(),
+      passLine: state.passScore,
+      currentStudent,
+      checklist: currentStudent
+        ? buildGateChecklist(currentStudent, state.rule, state.allowSearch)
+        : [],
       remainingCount: Math.max(0, state.queue.length - state.currentIndex),
       caughtStudentIds: [...state.caughtStudentIds],
       comboMultiplier: getComboMultiplier(state.combo),
@@ -355,12 +434,17 @@ export function createGateEngine(config = {}) {
   }
 
   function getSummary() {
+    const score = Math.round(state.score);
+    const passed = score >= state.passScore;
     return {
       id: state.id,
       type: 'gate',
       label: state.label,
-      score: Math.round(state.score),
+      score,
       maxScore: state.maxScore,
+      passLine: state.passScore,
+      passed,
+      stars: getStarsForScore(score, true),
       correctCount: state.correctCount,
       missedCount: state.missedCount,
       wrongBlockCount: state.wrongBlockCount,

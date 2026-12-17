@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>《值日老师》— 校园晨检 × 课堂回头抓</title>
+    <title>《值日老师》— 课堂回头抓 × 校园晨检</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -17,17 +17,28 @@
   <body>
     <div class="app-shell">
       <header class="top-bar">
-        <span class="top-day-pill" id="top-day-pill" data-testid="top-day-pill">校园值日</span>
+        <span class="top-day-pill" id="top-day-pill" data-testid="top-day-pill">第1关</span>
         <span class="top-title" id="top-title" data-testid="top-title">值日老师</span>
-        <button
-          type="button"
-          class="btn-mute"
-          id="btn-mute"
-          data-testid="btn-mute"
-          aria-pressed="false"
-        >
-          音效
-        </button>
+        <div class="top-audio-controls">
+          <button
+            type="button"
+            class="btn-mute btn-bgm"
+            id="btn-bgm-toggle"
+            data-testid="btn-bgm-toggle"
+            aria-pressed="false"
+          >
+            音乐 开
+          </button>
+          <button
+            type="button"
+            class="btn-mute"
+            id="btn-mute"
+            data-testid="btn-mute"
+            aria-pressed="false"
+          >
+            音效 开
+          </button>
+        </div>
       </header>
 
       <main class="app-stage" id="app-stage"></main>

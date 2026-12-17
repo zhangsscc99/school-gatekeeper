@@ -11,27 +11,36 @@ export const TUTORIAL_KEYS = Object.freeze({
 });
 
 /**
- * Strictly ordered tutorial steps matching SPEC §4:
- * - D1 上午：只教红领巾（放行 / 拦下）
- * - 第一次进课堂：回头按钮 → 进度条 → 手机 0.5 秒窗口（分 3 步）
- * - D1 下午：加头发长度
- * - D2 上午：搜包 + 线索 + 代价 → 连击/误判 → 今日校规
+ * Strictly ordered v2 tutorial steps matching the new level order (Classroom FIRST -> Gate SECOND):
+ * 1. First Classroom (first_class):
+ *    - How to score & 60-pt pass line
+ *    - Difficulty #1: Lookback timing & 4-use limit (don't spam)
+ *    - Blackboard progress bar (must hit 100%)
+ *    - Student misbehavior escalation (distracted -> sleeping -> novel -> phone)
+ *    - Difficulty #2: Fast timed tap after turning around (or they hide in desk/feign)
+ *    - 0.5s phone catch window & big score reward
+ * 2. First Gate (first_gate):
+ *    - Gate scoring & 60-pt pass line
+ *    - Rule checklist & Block/Pass actions
+ * 3. Search Gate (gate_search_stage):
+ *    - Bag search clues & 4-search risk/reward
+ *    - Daily rule switching (exempt yesterday's focus)
  */
 export const TUTORIAL_STEPS = Object.freeze([
   {
-    id: 'gate_scarf',
-    stage: 'd1_gate_am',
-    target: 'gate-actions',
-    text: '没戴红领巾就点「拦下」，戴好就点「放行」。',
+    id: 'class_goal_score',
+    stage: 'first_class',
+    target: 'class-score-hud',
+    text: '60分过关：写满板书+45分，抓作弊狂加分！',
     requiredActions: 2,
-    actionEvent: 'gate_judge',
-    beatText: '红领巾检查已上手，保持手感继续值日！',
+    actionEvent: 'class_lookback',
+    beatText: null,
   },
   {
-    id: 'class_lookback',
+    id: 'class_lookback_timing',
     stage: 'first_class',
     target: 'class-lookback',
-    text: '点「回头」巡查全班，每节课只有 4 次机会。',
+    text: '难点①看时机：仅4次回头，有动静再点别乱回！',
     requiredActions: 1,
     actionEvent: 'class_lookback',
     beatText: null,
@@ -40,52 +49,70 @@ export const TUTORIAL_STEPS = Object.freeze([
     id: 'class_progress',
     stage: 'first_class',
     target: 'class-progress',
-    text: '写板书推进上方进度条，到 100% 才算讲完课。',
+    text: '回头会暂停板书，写满100%进度才算完课！',
     requiredActions: 1,
     actionEvent: 'class_progress_tick',
     beatText: null,
   },
   {
-    id: 'class_phone',
+    id: 'class_escalation',
     stage: 'first_class',
     target: 'class-seats',
-    text: '回头看见学生玩手机立刻点他，抓包窗口仅 0.5 秒！',
+    text: '学生从走神升级到玩手机，越乱扣分越狠！',
+    requiredActions: 1,
+    actionEvent: 'class_lookback',
+    beatText: null,
+  },
+  {
+    id: 'class_timed_catch',
+    stage: 'first_class',
+    target: 'class-seats',
+    text: '难点②快点抓：回头后快点作弊生，慢了藏桌！',
     requiredActions: 1,
     actionEvent: 'class_catch',
-    beatText: '课堂三招已掌握：看准时机回头，别误了板书进度！',
+    beatText: null,
   },
   {
-    id: 'gate_hair',
-    stage: 'd1_gate_pm',
-    target: 'gate-rule',
-    text: '下午新增校规：头发过肩的同学也要点「拦下」。',
-    requiredActions: 2,
-    actionEvent: 'gate_judge',
-    beatText: '头发检查记牢了，第一天节奏稳稳拿下！',
-  },
-  {
-    id: 'gate_search',
-    stage: 'd2_gate_am',
-    target: 'gate-search',
-    text: '发现藏东西线索再点「搜包」，全场仅 4 次、搜空扣分。',
+    id: 'class_phone_window',
+    stage: 'first_class',
+    target: 'class-seats',
+    text: '玩手机仅0.5秒抓包窗，抓住直接+18分！',
     requiredActions: 1,
-    actionEvent: 'gate_search',
-    beatText: '搜包押注已解锁，看准线索再出手！',
+    actionEvent: 'class_catch',
+    beatText: '课堂双难点已掌握：挑准时机回头，快手点抓作弊生！',
   },
   {
-    id: 'gate_combo_mistake',
-    stage: 'd2_gate_am',
-    target: 'gate-hud-combo',
-    text: '连对叠加连击倍率，但错拦好学生比漏放扣分更重。',
+    id: 'gate_goal_score',
+    stage: 'first_gate',
+    target: 'gate-rule',
+    text: '校门60分过关：判对+10分连击翻倍，错拦-15！',
     requiredActions: 1,
     actionEvent: 'gate_judge',
     beatText: null,
   },
   {
+    id: 'gate_actions',
+    stage: 'first_gate',
+    target: 'gate-actions',
+    text: '看清红标违规点「拦下」，全绿正常点「放行」！',
+    requiredActions: 1,
+    actionEvent: 'gate_judge',
+    beatText: '校门晨检已上手：照校规清单快判，别错拦好学生！',
+  },
+  {
+    id: 'gate_search',
+    stage: 'gate_search_stage',
+    target: 'gate-search',
+    text: '看见可疑图标再点「搜包」，4次机会搜空-8分！',
+    requiredActions: 1,
+    actionEvent: 'gate_search',
+    beatText: '搜包押注已解锁，看准线索再出手！',
+  },
+  {
     id: 'gate_daily_rule',
-    stage: 'd2_gate_am',
+    stage: 'gate_search_stage',
     target: 'gate-rule',
-    text: '看黑板「今日校规」：周三查头发，昨天的红领巾不查！',
+    text: '看今日校规：周三查头发，昨日红领巾免查！',
     requiredActions: 1,
     actionEvent: 'gate_judge',
     beatText: '全套值日规则已解锁，老师正式独当一面！',
@@ -147,11 +174,7 @@ export function createTutorialEngine({ storage } = {}) {
 
   function isDisabledForStage(stage) {
     if (state.skipped) return true;
-    // After first run completes, Day 1 stages show 0 bubbles on replay
-    if (
-      state.firstRunDone &&
-      (stage === 'd1_gate_am' || stage === 'first_class' || stage === 'd1_gate_pm')
-    ) {
+    if (state.firstRunDone && stage === 'first_class') {
       return true;
     }
     return false;
@@ -201,11 +224,11 @@ export function createTutorialEngine({ storage } = {}) {
       state.beatsShownCount += 1;
     }
 
-    // If all Day 1 steps are now seen, mark first run tutorial done
-    const d1StepIds = TUTORIAL_STEPS.filter((s) =>
-      ['d1_gate_am', 'first_class', 'd1_gate_pm'].includes(s.stage)
-    ).map((s) => s.id);
-    if (d1StepIds.every((id) => state.seenSteps.has(id))) {
+    // Mark first run classroom tutorial done once all first_class steps are seen
+    const firstClassIds = TUTORIAL_STEPS.filter((s) => s.stage === 'first_class').map(
+      (s) => s.id
+    );
+    if (firstClassIds.every((id) => state.seenSteps.has(id))) {
       state.firstRunDone = true;
       store.setItem(TUTORIAL_KEYS.FIRST_RUN_DONE, '1');
     }
@@ -248,12 +271,6 @@ export function createTutorialEngine({ storage } = {}) {
     store.setItem(TUTORIAL_KEYS.FIRST_RUN_DONE, '1');
   }
 
-  /**
-   * Called whenever the player interacts with gameplay controls.
-   * - Never blocks or pauses the action.
-   * - Yields (moves bubble aside) if the step still needs more actions, returning after 2.2s.
-   * - Completes step & fires beat once requiredActions reached.
-   */
   function notifyGameplayAction(eventType) {
     const step = state.activeStep;
     if (!step) return { yielded: false, completed: false };
@@ -266,7 +283,6 @@ export function createTutorialEngine({ storage } = {}) {
       }
     }
 
-    // Yield out of the player's way and return after TUTORIAL_YIELD_RETURN_MS
     state.yielding = true;
     state.yieldTimerMs = TUTORIAL_YIELD_RETURN_MS;
     return { yielded: true, completed: false };

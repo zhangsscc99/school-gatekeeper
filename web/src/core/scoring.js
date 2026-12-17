@@ -9,13 +9,87 @@ export function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function getStarsForScore(score, allClassesCompleted = true) {
-  if (!allClassesCompleted || score < PASS_SCORE) return 0;
+export function getStarsForScore(score, completedRequirement = true) {
+  if (!completedRequirement || score < PASS_SCORE) return 0;
   if (score >= STAR_THRESHOLDS.three) return 3;
   if (score >= STAR_THRESHOLDS.two) return 2;
   return 1;
 }
 
+/**
+ * Per-level settlement (each class or gate shift is an independent level).
+ */
+export function calculateLevelSettlement({
+  levelId = 'lv1_class_cn',
+  levelNumber = 1,
+  label = '第 1 关 · 语文课',
+  weekday = '周一',
+  type = 'classroom',
+  summary = null,
+  overrideScore = null,
+  overrideCompletedLesson = null,
+}) {
+  const maxScore = summary?.maxScore ?? MAX_SCORE;
+  const passLine = summary?.passLine ?? PASS_SCORE;
+  const completedLesson =
+    type === 'classroom'
+      ? overrideCompletedLesson !== null
+        ? Boolean(overrideCompletedLesson)
+        : summary?.completedLesson !== false
+      : true;
+
+  const rawScore = overrideScore !== null ? overrideScore : Number(summary?.score) || 0;
+  const totalScore = Math.round(clamp(rawScore, 0, maxScore));
+  const passed = totalScore >= passLine && completedLesson;
+  const criticalFail = totalScore < CRITICAL_FAIL_SCORE || !completedLesson;
+  const stars = getStarsForScore(totalScore, completedLesson);
+
+  let gradeLabel = '合格值日';
+  let failReason = null;
+
+  if (!completedLesson) {
+    gradeLabel = '板书未写完';
+    failReason = '本节课板书进度未达 100%，教学任务未完成';
+  } else if (totalScore < CRITICAL_FAIL_SCORE) {
+    gradeLabel = '严重失职';
+    failReason = `本关评分低于 ${CRITICAL_FAIL_SCORE} 分`;
+  } else if (totalScore < passLine) {
+    gradeLabel = '未达过关线';
+    failReason = `距离 ${passLine} 分过关线还差 ${passLine - totalScore} 分`;
+  } else if (stars === 3) {
+    gradeLabel = '三星模范老师';
+  } else if (stars === 2) {
+    gradeLabel = '二星优秀老师';
+  } else {
+    gradeLabel = '一星顺利过关';
+  }
+
+  return {
+    mode: 'level',
+    levelId,
+    levelNumber,
+    dayNumber: levelNumber,
+    label,
+    weekday,
+    type,
+    totalScore,
+    maxScore,
+    passLine,
+    passed,
+    criticalFail,
+    completedLesson,
+    allClassesCompleted: completedLesson,
+    stars,
+    gradeLabel,
+    failReason,
+    summary,
+    phaseResults: summary ? [summary] : [],
+  };
+}
+
+/**
+ * Legacy day settlement helper preserved for compatibility.
+ */
 export function calculateDaySettlement({
   dayNumber = 1,
   weekday = '周一',
@@ -63,13 +137,18 @@ export function calculateDaySettlement({
   );
 
   return {
+    mode: 'day',
+    levelId: `day_${dayNumber}`,
+    levelNumber: dayNumber,
     dayNumber,
+    label: `第 ${dayNumber} 天（${weekday}）值日总结`,
     weekday,
     totalScore,
     maxScore: MAX_SCORE,
     passLine: PASS_SCORE,
     passed,
     criticalFail,
+    completedLesson: allClassesCompleted,
     allClassesCompleted,
     stars,
     gradeLabel,
